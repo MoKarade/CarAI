@@ -58,6 +58,7 @@ export interface FirestoreDocClient {
     collectionPath: string,
     opts?: { pageSize?: number; pageToken?: string },
   ): Promise<{ documents: FirestoreDecodedDoc[]; nextPageToken: string | null }>;
+  query?: (structuredQuery: Record<string, unknown>) => Promise<FirestoreDecodedDoc[]>;
   patch(
     docPath: string,
     data: Record<string, unknown>,
@@ -348,11 +349,28 @@ export function createFirestoreRestClient(
     return { deleted: true, path: docPath };
   }
 
+  async function query(structuredQuery: Record<string, unknown>): Promise<FirestoreDecodedDoc[]> {
+    const rep = await fetchFn(`${baseUrl}:runQuery`, {
+      method: "POST",
+      headers: await headers(true),
+      body: JSON.stringify({ structuredQuery }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!rep.ok) {
+      const err = new Error(`Firestore runQuery HTTP ${rep.status}`) as Error & { status?: number };
+      err.status = rep.status;
+      throw err;
+    }
+    const rows = (await rep.json()) as Array<{ document?: unknown }>;
+    if (!Array.isArray(rows)) return [];
+    return rows.map((r) => decodeFirestoreDoc(r?.document)).filter((d): d is FirestoreDecodedDoc => d !== null);
+  }
+
   function sibling(peerDbId: string): FirestoreDocClient {
     return createFirestoreRestClient(cleanProject, peerDbId, opts);
   }
 
-  return { projectId: cleanProject, dbId: cleanDb, get, list, patch, delete: del, sibling };
+  return { projectId: cleanProject, dbId: cleanDb, get, list, query, patch, delete: del, sibling };
 }
 
 // ── Client mémoire OCC pour tests unitaires & parité ─────────────────────────────────
@@ -1218,6 +1236,29 @@ export async function insertWebhookDelivery(
     if ((err as { code?: string })?.code === "OCC_CONFLICT") return false;
     throw err;
   }
+}
+
+export async function getLatestWebhookDeliveryDate(
+  client: FirestoreDocClient = getCarAiClient(),
+): Promise<Date | null> {
+  if (typeof client.query === "function") {
+    try {
+      const docs = await client.query({
+        from: [{ collectionId: "webhookDeliveries" }],
+        select: { fields: [{ fieldPath: "receivedAt" }] },
+        orderBy: [{ field: { fieldPath: "receivedAt" }, direction: "DESCENDING" }],
+        limit: 1,
+      });
+      const raw = docs[0]?.data?.receivedAt;
+      if (!raw) return null;
+      const d = new Date(String(raw));
+      return Number.isNaN(d.getTime()) ? null : d;
+    } catch {
+      // Fallback safely to listWebhookDeliveries if runQuery is unavailable in a mock/env.
+    }
+  }
+  const deliveries = await listWebhookDeliveries(client);
+  return deliveries[0]?.receivedAt ?? null;
 }
 
 export async function listWebhookDeliveries(

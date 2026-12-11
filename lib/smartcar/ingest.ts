@@ -9,6 +9,7 @@ import {
   insertServiceRecords,
   insertSnapshotsToFirestore,
   insertWebhookDelivery,
+  getLatestWebhookDeliveryDate,
   listWebhookDeliveries,
   purgeExpiredWebhookRaw,
   readLatestState,
@@ -225,8 +226,7 @@ export async function apprendreVehicleId(
 export async function derniereLivraison(
   client: FirestoreDocClient = getCarAiClient(),
 ): Promise<Date | null> {
-  const deliveries = await listWebhookDeliveries(client);
-  return deliveries[0]?.receivedAt ?? null;
+  return getLatestWebhookDeliveryDate(client);
 }
 
 export function cleEntretien(entree: Record<string, unknown>): string {
