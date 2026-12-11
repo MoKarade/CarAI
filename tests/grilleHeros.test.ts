@@ -13,8 +13,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
-const css = readFileSync("app/globals.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-const page = readFileSync("app/page.tsx", "utf8");
+const css = readFileSync("src/styles/app.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const page = readFileSync("src/pages/AccueilPage.tsx", "utf8");
 
 /** Les enfants DIRECTS du héros, `display: contents` déplié. */
 function enfantsDuHeros(): string[] {

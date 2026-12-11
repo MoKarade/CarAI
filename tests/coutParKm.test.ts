@@ -207,7 +207,7 @@ describe("l'écran mesure bien les DEUX grandeurs sur la même fenêtre", () => 
   // `kmEntre` peut être parfaitement testée pendant qu'Activité appelle `kmDepuis` : le
   // coût serait alors calculé sur tous les kilomètres du bail contre les seules recharges
   // observées — quatre fois trop bas, et vert de partout.
-  const source = readFileSync("app/activite/page.tsx", "utf8")
+  const source = readFileSync("src/pages/ActivitePage.tsx", "utf8")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/(^|[^:])\/\/.*$/gm, "$1");
 

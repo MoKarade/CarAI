@@ -3,7 +3,7 @@
 //
 // Marc, refonte mobile : « trop petit à taper · ça déborde en largeur · trop d'infos d'un
 // coup · les formulaires sont pénibles ». Mesuré au banc Chromium le 14/09, sur le VRAI
-// `app/globals.css` et le balisage exact de `ControleTemps`, à 360 et 390 px :
+// `src/styles/app.css` et le balisage exact de `ControleTemps`, à 360 et 390 px :
 //   • les DEUX curseurs de la brosse temporelle faisaient **16 px de haut** — on y glisse
 //     le doigt pour cadrer la période, c'est le geste principal de cet écran ;
 //   • les QUATRE boutons (+, −, Tout, 24 h) faisaient **34,1 px** ;
@@ -38,7 +38,7 @@ import {
   sansCommentairesCss,
 } from "./aides/css";
 
-const CSS = readFileSync("app/globals.css", "utf8");
+const CSS = readFileSync("src/styles/app.css", "utf8");
 const cssNu = sansCommentairesCss(CSS);
 const telephone = blocTelephone(cssNu);
 const grandEcran = horsMediaQueries(cssNu);
@@ -103,7 +103,7 @@ describe("le bloc collé, et ce qu'il coûte sur un téléphone", () => {
 });
 
 describe("ce que le composant garantit, et que le CSS ne doit pas défaire", () => {
-  const composant = readFileSync("app/ui/GraphiquesLies.tsx", "utf8");
+  const composant = readFileSync("src/components/ui/GraphiquesLies.tsx", "utf8");
 
   it("l'échelle commune vient d'un ÉTAT UNIQUE, pas de la position du bloc", () => {
     // C'est ce qui autorise à décoller le contrôle : toutes les courbes reçoivent la MÊME

@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { extraireSignaux, grouperParStatut } from "@/lib/smartcar/poll";
 import { filtrerRepetitions } from "@/lib/smartcar/ingest";
-import type { NouveauSnapshot } from "@/lib/db/schema";
+import type { NouveauSnapshot } from "@/lib/db/types";
 import {
   normaliserSignal,
   resumerStatutsSignaux,

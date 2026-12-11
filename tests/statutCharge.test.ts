@@ -140,7 +140,7 @@ describe("statutDeCharge — cas dégénérés", () => {
 });
 
 describe("l'accueil montre le statut MÊME quand la réponse est non", () => {
-  const accueil = readFileSync("app/page.tsx", "utf8");
+  const accueil = readFileSync("src/pages/AccueilPage.tsx", "utf8");
 
   // ⚠️ CE TEST A CHANGÉ DE CIBLE, pas d'invariant. Il gardait le BANDEAU de charge ; Marc
   // l'a fait supprimer le 21/08 (« toutes les infos doivent être sur la voiture »), et son

@@ -13,7 +13,7 @@
 // kilomètres et des kilopascals ne se superposent pas. C'est l'axe du TEMPS qui est
 // partagé ; chaque courbe garde son échelle verticale, étiquetée.
 
-import type { PointSerie } from "./analyse";
+import type { PointSerie } from "./analysePure";
 
 /** Fenêtre de temps en millisecondes epoch. `t0 < t1` toujours. */
 export interface FenetreTemps {

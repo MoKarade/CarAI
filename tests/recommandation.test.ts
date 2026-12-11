@@ -78,7 +78,7 @@ describe("de bout en bout, depuis les mesures", () => {
 });
 
 describe("l'accueil", () => {
-  const source = readFileSync("app/page.tsx", "utf8");
+  const source = readFileSync("src/pages/AccueilPage.tsx", "utf8");
 
   it("n'affiche la recommandation que par le composant qui rend null sans action", () => {
     expect(source).toMatch(/<RecommandationAccueil reco=\{recommander\(alertes\)\} \/>/);

@@ -59,7 +59,7 @@ export function seuilsHorsCanon(css: string): ConditionMedia[] {
   });
 }
 
-const brut = readFileSync("app/globals.css", "utf8");
+const brut = readFileSync("src/styles/app.css", "utf8");
 const css = sansCommentairesCss(brut);
 
 describe("deux points de rupture, et seulement deux", () => {

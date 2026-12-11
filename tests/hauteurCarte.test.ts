@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
-const css = readFileSync("app/globals.css", "utf8");
+const css = readFileSync("src/styles/app.css", "utf8");
 // ⚠️ Les commentaires sont retirés AVANT toute assertion : ce fichier en contient qui
 // citent des valeurs et des sélecteurs, et un test qui matche un commentaire passe au vert
 // en ne prouvant rien. Le piège s'est déjà produit deux fois sur ce dépôt.

@@ -19,9 +19,11 @@
 // mesure encore présente n'est pas dupliquée ; seule une mesure ABSENTE est réécrite.
 // Relancer deux fois ne change donc rien — la deuxième passe écrit zéro ligne.
 
-import { and, asc, gt, isNotNull } from "drizzle-orm";
-import { db } from "@/lib/db";
-import { webhookDeliveries } from "@/lib/db/schema";
+import {
+  getCarAiClient,
+  listWebhookDeliveries,
+  type FirestoreDocClient,
+} from "@/lib/db/firestoreAdapter";
 import { signauxVersSnapshots } from "@/lib/smartcar/signals";
 import { insererSnapshots } from "@/lib/smartcar/ingest";
 import {
@@ -88,23 +90,16 @@ export function signauxDuRaw(raw: unknown): unknown {
 export async function rejouerLivraisons(params: {
   apres?: string | null;
   lot?: number;
+  client?: FirestoreDocClient;
 } = {}): Promise<ResultatRejeu> {
-  const { apres = null, lot = LOT_REJEU } = params;
+  const { apres = null, lot = LOT_REJEU, client = getCarAiClient() } = params;
 
-  const lignes = await db
-    .select({
-      eventId: webhookDeliveries.eventId,
-      raw: webhookDeliveries.raw,
-      receivedAt: webhookDeliveries.receivedAt,
-    })
-    .from(webhookDeliveries)
-    .where(
-      apres
-        ? and(isNotNull(webhookDeliveries.raw), gt(webhookDeliveries.eventId, apres))
-        : isNotNull(webhookDeliveries.raw),
-    )
-    .orderBy(asc(webhookDeliveries.eventId))
-    .limit(lot);
+  const toutes = (await listWebhookDeliveries(client))
+    .filter((d) => d.raw !== null && d.raw !== undefined)
+    .sort((a, b) => a.eventId.localeCompare(b.eventId));
+
+  const filtrees = apres ? toutes.filter((d) => d.eventId > apres) : toutes;
+  const lignes = filtrees.slice(0, lot);
 
   let mesuresRestaurees = 0;
   let dernierEventId: string | null = apres;
@@ -115,22 +110,14 @@ export async function rejouerLivraisons(params: {
     const signaux = signauxDuRaw(ligne.raw);
     if (signaux === null) continue;
 
-    // ⚠️ PAS de `filtrerRepetitions` ici : il écarte les lignes SANS valeur dont le statut
-    // n'a pas changé, en se fondant sur le dernier statut connu — un état d'AUJOURD'HUI.
-    // Appliqué à un rejeu d'historique, il jetterait des transitions passées légitimes.
-    // On réécrit ce que la livraison portait ; l'index unique fait le reste.
     const snapshots = signauxVersSnapshots(signaux, {
       source: "smartcar",
-      // ⚠️ L'instant de MESURE vient du signal quand il en porte un ; sinon `recordedAt`
-      // retombe sur ce `recuLe`. Il DOIT donc être celui de la livraison d'ORIGINE :
-      // passer `new Date()` daterait d'aujourd'hui des mesures vieilles de semaines, et
-      // fabriquerait une fraîcheur qui n'a jamais existé (verrouillé par test).
       recuLe: ligne.receivedAt,
     });
     for (const snap of snapshots) {
       vuesParMetrique[snap.metricType] = (vuesParMetrique[snap.metricType] ?? 0) + 1;
     }
-    mesuresRestaurees += await insererSnapshots(snapshots, { publier: false });
+    mesuresRestaurees += await insererSnapshots(snapshots, { client });
   }
 
   return {
@@ -138,7 +125,7 @@ export async function rejouerLivraisons(params: {
     mesuresRestaurees,
     vuesParMetrique,
     dernierEventId,
-    encore: lignes.length === lot,
+    encore: lignes.length === lot && filtrees.length > lot,
   };
 }
 

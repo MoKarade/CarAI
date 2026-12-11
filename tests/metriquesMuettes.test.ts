@@ -6,7 +6,6 @@
 // exactement ce qu'a fait la migration 0005, et ce que 0006 ne doit pas refaire.
 
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
 import { estMuette } from "@/lib/vehicle/analyse";
 
 const compte = (nbNumerique = 0, nbTexte = 0, nbJson = 0) => ({ nbNumerique, nbTexte, nbJson });
@@ -33,34 +32,26 @@ describe("estMuette", () => {
   });
 });
 
-describe("migration 0006", () => {
-  const brut = readFileSync("drizzle/0006_purge_metriques_muettes.sql", "utf8");
-  // ⚠️ Les COMMENTAIRES sont retirés avant toute vérification. Sans ça, le test passait en
-  // trouvant « value_json » dans l'en-tête explicatif alors que la clause SQL ne le testait
-  // plus — prouvé par mutation le 19/08. Un tripwire qui lit un commentaire ne verrouille
-  // rien : il verrouille la prose qui décrit le code, pas le code.
-  const sql = brut
-    .split("\n")
-    .filter((l) => !l.trimStart().startsWith("--"))
-    .join("\n");
-
-  it("teste LES TROIS colonnes de valeur DANS LA CLAUSE, pas dans un commentaire", () => {
-    // Sans `value_json`, la migration supprimerait l'historique des positions et des
-    // pressions. C'est la faute de 0005, et elle ne se voit qu'après coup.
-    for (const colonne of ["value_numeric", "value_text", "value_json"]) {
-      expect(sql, `${colonne} doit être testée par le SQL lui-même`).toContain(colonne);
-    }
-  });
-
-  it("supprime par MÉTRIQUE entière, jamais ligne à ligne", () => {
-    // Un DELETE ligne à ligne retirerait les lignes vides d'une métrique VIVANTE — donc
-    // l'information « la voiture a répondu sans valeur ce jour-là », qui est un fait.
-    expect(sql).toMatch(/GROUP BY "metric_type"/);
-    expect(sql).toMatch(/HAVING bool_and/);
-  });
-
-  it("est déclarée dans le journal Drizzle", () => {
-    const journal = readFileSync("drizzle/meta/_journal.json", "utf8");
-    expect(journal).toContain("0006_purge_metriques_muettes");
+describe("selectMetriquesDisponibles — préserve les métriques JSON côté client", () => {
+  it("conserve les métriques uniquement JSON (positions exclues par filtre dédié)", async () => {
+    const { selectMetriquesDisponibles } = await import("@/src/services/vehicleSelectors");
+    const list = selectMetriquesDisponibles([
+      {
+        id: "1",
+        recordedAt: new Date("2026-08-01T10:00:00Z"),
+        receivedAt: new Date("2026-08-01T10:00:00Z"),
+        source: "smartcar",
+        metricType: "tire_pressure",
+        signalCode: "wheel-tires",
+        signalStatus: "SUCCESS",
+        valueNumeric: null,
+        valueText: null,
+        valueJson: { values: [] },
+        unit: "kpa",
+        locationType: null,
+      },
+    ]);
+    expect(list).toHaveLength(1);
+    expect(estMuette(list[0]!)).toBe(false);
   });
 });

@@ -2,8 +2,7 @@
 // PGlite + migrations réelles, comme tests/inventaire.test.ts : zéro mock.
 
 import { beforeEach, describe, expect, it } from "vitest";
-import { sql } from "drizzle-orm";
-import { vehicleSnapshots, type VehicleSnapshot } from "@/lib/db/schema";
+import type { VehicleSnapshot } from "@/lib/db/types";
 import {
   depuisPourPeriode,
   estPosition,
@@ -12,49 +11,51 @@ import {
   periodeValide,
   valeurAffichable,
 } from "@/lib/vehicle/mesures";
-import { baseDeTest } from "./aides/basePGlite";
+import { baseFirestoreTest, semerSnapshots } from "./aides/baseFirestore";
 
-const dbTest = baseDeTest([vehicleSnapshots]).base;
-const dbx = dbTest as unknown as NonNullable<Parameters<typeof listerMesures>[0]>["dbx"];
+const fx = baseFirestoreTest();
 
 const T = (j: number) => new Date(Date.UTC(2026, 7, j, 10, 0, 0));
 
 async function semer() {
-  await dbTest.insert(vehicleSnapshots).values([
-    { recordedAt: T(1), source: "smartcar", metricType: "odometer", valueNumeric: 100, unit: "km" },
-    { recordedAt: T(2), source: "smartcar", metricType: "battery_soc", valueNumeric: 70, unit: "percent" },
-    { recordedAt: T(3), source: "smartcar", metricType: "odometer", valueNumeric: 150, unit: "km" },
-    { recordedAt: T(4), source: "toyota_na", metricType: "battery_soc", valueNumeric: 71, unit: "percent" },
-  ]);
+  await semerSnapshots(
+    [
+      { recordedAt: T(1), source: "smartcar", metricType: "odometer", valueNumeric: 100, unit: "km" },
+      { recordedAt: T(2), source: "smartcar", metricType: "battery_soc", valueNumeric: 70, unit: "percent" },
+      { recordedAt: T(3), source: "smartcar", metricType: "odometer", valueNumeric: 150, unit: "km" },
+      { recordedAt: T(4), source: "toyota_na", metricType: "battery_soc", valueNumeric: 71, unit: "percent" },
+    ],
+    fx.client(),
+  );
 }
 
 describe("listerMesures — filtres, ordre, pagination, total", () => {
   it("sans filtre : tout, plus récent d'abord, avec le TOTAL", async () => {
     await semer();
-    const { lignes, total } = await listerMesures({ dbx });
+    const { lignes, total } = await listerMesures({ client: fx.client() });
     expect(total).toBe(4);
     expect(lignes.map((l) => l.recordedAt.getUTCDate())).toEqual([4, 3, 2, 1]);
   });
 
   it("filtre par métrique et par source", async () => {
     await semer();
-    const odo = await listerMesures({ filtres: { metricType: "odometer" }, dbx });
+    const odo = await listerMesures({ filtres: { metricType: "odometer" }, client: fx.client() });
     expect(odo.total).toBe(2);
     expect(odo.lignes.every((l) => l.metricType === "odometer")).toBe(true);
 
-    const toyota = await listerMesures({ filtres: { source: "toyota_na" }, dbx });
+    const toyota = await listerMesures({ filtres: { source: "toyota_na" }, client: fx.client() });
     expect(toyota.total).toBe(1);
   });
 
   it("filtre « depuis » sur l'instant de MESURE, pas de réception", async () => {
     await semer();
-    const { total } = await listerMesures({ filtres: { depuis: T(3) }, dbx });
+    const { total } = await listerMesures({ filtres: { depuis: T(3) }, client: fx.client() });
     expect(total).toBe(2);
   });
 
   it("pagination par offset : le total reste celui du FILTRE", async () => {
     await semer();
-    const page2 = await listerMesures({ limite: 2, offset: 2, dbx });
+    const page2 = await listerMesures({ limite: 2, offset: 2, client: fx.client() });
     expect(page2.lignes).toHaveLength(2);
     expect(page2.total).toBe(4);
     expect(page2.lignes.map((l) => l.recordedAt.getUTCDate())).toEqual([2, 1]);
@@ -62,40 +63,38 @@ describe("listerMesures — filtres, ordre, pagination, total", () => {
 
   it("avecTotal: false saute le count — l'export ne recompte pas la table à chaque page", async () => {
     await semer();
-    const sansTotal = await listerMesures({ limite: 2, avecTotal: false, dbx });
+    const sansTotal = await listerMesures({ limite: 2, avecTotal: false, client: fx.client() });
     expect(sansTotal.lignes).toHaveLength(2);
     expect(sansTotal.total).toBeNull();
   });
 
   it("pagination par CURSEUR : reprend exactement après la dernière ligne servie", async () => {
     await semer();
-    const p1 = await listerMesures({ limite: 2, dbx });
+    const p1 = await listerMesures({ limite: 2, client: fx.client() });
     const derniere = p1.lignes[1]!;
     const p2 = await listerMesures({
       limite: 2,
       curseur: { recordedAt: derniere.recordedAt, id: derniere.id },
-      dbx,
+      client: fx.client(),
     });
-    // Aucun recouvrement, aucune perte : la réunion des deux pages = tout.
     const ids = [...p1.lignes, ...p2.lignes].map((l) => l.id);
     expect(new Set(ids).size).toBe(4);
   });
 
   it("CURSEUR insensible aux INSERTS entre deux pages (l'export sur base vivante)", async () => {
     await semer();
-    const p1 = await listerMesures({ limite: 2, dbx });
+    const p1 = await listerMesures({ limite: 2, client: fx.client() });
     const derniere = p1.lignes[1]!;
 
-    // Une livraison arrive ENTRE deux pages de l'export : avec un offset, tout se décale
-    // et une ligne serait servie DEUX fois. Le curseur ne bouge pas.
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: T(5), source: "smartcar", metricType: "battery_soc", valueNumeric: 75 },
-    ]);
+    await semerSnapshots(
+      [{ recordedAt: T(5), source: "smartcar", metricType: "battery_soc", valueNumeric: 75 }],
+      fx.client(),
+    );
 
     const p2 = await listerMesures({
       limite: 10,
       curseur: { recordedAt: derniere.recordedAt, id: derniere.id },
-      dbx,
+      client: fx.client(),
     });
     const idsP1 = new Set(p1.lignes.map((l) => l.id));
     expect(p2.lignes.some((l) => idsP1.has(l.id))).toBe(false);
@@ -105,7 +104,7 @@ describe("listerMesures — filtres, ordre, pagination, total", () => {
 
 describe("valeurAffichable — l'écran montre tout SAUF les coordonnées", () => {
   const base: VehicleSnapshot = {
-    id: 1,
+    id: "snap-1",
     recordedAt: T(1),
     receivedAt: T(1),
     source: "smartcar",
@@ -237,22 +236,23 @@ describe("pageEffective — jamais de page fantôme", () => {
 // vide, c'est ne pas avoir ses données.
 describe("filtre avecValeurSeulement", () => {
   beforeEach(async () => {
-    await dbTest.execute(sql`DELETE FROM vehicle_snapshots`);
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: T(1), source: "smartcar", metricType: "battery_soc", signalCode: "soc", signalStatus: "SUCCESS", valueNumeric: 69 },
-      { recordedAt: T(2), source: "smartcar", metricType: "lock_status", signalCode: "lock", signalStatus: "SUCCESS", valueText: "true" },
-      { recordedAt: T(3), source: "smartcar", metricType: "tire_pressure", signalCode: "tires", signalStatus: "SUCCESS", valueJson: { a: 1 } },
-      // Trois refus : aucune valeur, seulement un statut.
-      { recordedAt: T(4), source: "smartcar", metricType: "hvac", signalCode: "hvac-a", signalStatus: "ERROR (PERMISSION)" },
-      { recordedAt: T(5), source: "smartcar", metricType: "climat", signalCode: "climate-x", signalStatus: "ERROR (COMPATIBILITY)" },
-      { recordedAt: T(6), source: "smartcar", metricType: "diag", signalCode: "diag-y", signalStatus: "ERROR (COMPATIBILITY)" },
-    ]);
+    await semerSnapshots(
+      [
+        { recordedAt: T(1), source: "smartcar", metricType: "battery_soc", signalCode: "soc", signalStatus: "SUCCESS", valueNumeric: 69 },
+        { recordedAt: T(2), source: "smartcar", metricType: "lock_status", signalCode: "lock", signalStatus: "SUCCESS", valueText: "true" },
+        { recordedAt: T(3), source: "smartcar", metricType: "tire_pressure", signalCode: "tires", signalStatus: "SUCCESS", valueJson: { a: 1 } },
+        { recordedAt: T(4), source: "smartcar", metricType: "hvac", signalCode: "hvac-a", signalStatus: "ERROR (PERMISSION)" },
+        { recordedAt: T(5), source: "smartcar", metricType: "climat", signalCode: "climate-x", signalStatus: "ERROR (COMPATIBILITY)" },
+        { recordedAt: T(6), source: "smartcar", metricType: "diag", signalCode: "diag-y", signalStatus: "ERROR (COMPATIBILITY)" },
+      ],
+      fx.client(),
+    );
   });
 
   it("ne garde que les lignes qui portent une valeur — les trois formes comptent", async () => {
     const { lignes, total } = await listerMesures({
       filtres: { avecValeurSeulement: true },
-      dbx,
+      client: fx.client(),
     });
     expect(total).toBe(3);
     expect(lignes.map((l) => l.metricType).sort()).toEqual([
@@ -263,23 +263,21 @@ describe("filtre avecValeurSeulement", () => {
   });
 
   it("le TOTAL suit le filtre — sinon « 3 sur 6 » ferait croire à une page manquante", async () => {
-    const filtre = await listerMesures({ filtres: { avecValeurSeulement: true }, dbx });
-    const sansFiltre = await listerMesures({ dbx });
+    const filtre = await listerMesures({ filtres: { avecValeurSeulement: true }, client: fx.client() });
+    const sansFiltre = await listerMesures({ client: fx.client() });
     expect(filtre.total).toBe(3);
     expect(sansFiltre.total).toBe(6);
   });
 
   it("sans le drapeau, TOUT reste visible — c'est un défaut d'affichage, pas une purge", async () => {
-    // Les traces de refus expliquent un trou dans une série des mois plus tard : elles
-    // restent en base et restent accessibles.
-    const { total } = await listerMesures({ filtres: {}, dbx });
+    const { total } = await listerMesures({ filtres: {}, client: fx.client() });
     expect(total).toBe(6);
   });
 
   it("se combine avec les autres filtres sans les annuler", async () => {
     const { total } = await listerMesures({
       filtres: { avecValeurSeulement: true, metricType: "battery_soc" },
-      dbx,
+      client: fx.client(),
     });
     expect(total).toBe(1);
   });

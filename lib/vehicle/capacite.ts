@@ -26,7 +26,7 @@
 // ⚠️ Une valeur lue à trois endroits finit par diverger, et c'est le plus grossier des
 // trois qui gagne (leçon JobAI sur les colonnes recopiées). Une seule fonction, désormais.
 
-import type { EtatVehicule } from "./state";
+import type { EtatVehicule } from "./statePure";
 
 /** Ce que la bZ envoie dans `value_json` pour `battery_capacity_nominal`. */
 interface CapaciteJson {

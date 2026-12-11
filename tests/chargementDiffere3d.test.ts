@@ -15,9 +15,9 @@ import { describe, expect, it } from "vitest";
 import { sansCommentairesJsx } from "./aides/controles";
 import { fichiersSource } from "./aides/fichiers";
 
-const PORTEE = ["app", "lib", "mcp"];
-const PORTE_D_ENTREE = "app/ui/VueVoiture3D.tsx";
-const LE_CANVAS = "app/ui/Voiture3D.tsx";
+const PORTEE = ["src", "lib", "cloudrun/proxy"];
+const PORTE_D_ENTREE = "src/components/ui/VueVoiture3D.tsx";
+const LE_CANVAS = "src/components/ui/Voiture3D.tsx";
 
 function sourceNue(chemin: string): string {
   return sansCommentairesJsx(readFileSync(chemin, "utf8"));
@@ -37,8 +37,8 @@ describe("le décommentage sur lequel tout repose", () => {
 
   it("retire bien les commentaires", () => {
     // Ce mot n'existe dans ce fichier QUE dans un commentaire — cherché, pas supposé.
-    expect(readFileSync(PORTE_D_ENTREE, "utf8")).toContain("stationnement");
-    expect(porte).not.toContain("stationnement");
+    expect(readFileSync(PORTE_D_ENTREE, "utf8")).toContain("paresseuse");
+    expect(porte).not.toContain("paresseuse");
   });
 
   it("laisse le code debout", () => {
@@ -65,8 +65,8 @@ describe("le moteur de rendu", () => {
 
 describe("le canvas 3D", () => {
   // ⚠️ LE `/` DEVANT `Voiture3D` N'EST PAS DÉCORATIF. Sans lui, le motif matche aussi
-  // `"@/app/ui/VueVoiture3D"` — le nom de la PORTE D'ENTRÉE contient celui du canvas. Ma
-  // première version rougissait donc sur `app/page.tsx`, qui n'importe que la porte, et le
+  // `"@/src/components/ui/VueVoiture3D"` — le nom de la PORTE D'ENTRÉE contient celui du canvas. Ma
+  // première version rougissait donc sur `src/pages/AccueilPage.tsx`, qui n'importe que la porte, et le
   // remède tentant aurait été d'exempter `page.tsx` : la garde aurait alors cessé de voir
   // l'accueil, c'est-à-dire précisément le fichier qu'elle protège.
   const CHEMIN_VERS_LE_CANVAS = /["'][^"']*\/Voiture3D["']/;
@@ -79,21 +79,18 @@ describe("le canvas 3D", () => {
   });
 
   it("ne confond pas la porte d'entrée avec le canvas — leurs noms se ressemblent", () => {
-    expect(CHEMIN_VERS_LE_CANVAS.test('from "@/app/ui/VueVoiture3D"')).toBe(false);
-    expect(CHEMIN_VERS_LE_CANVAS.test('from "@/app/ui/Voiture3D"')).toBe(true);
+    expect(CHEMIN_VERS_LE_CANVAS.test('from "@/src/components/ui/VueVoiture3D"')).toBe(false);
+    expect(CHEMIN_VERS_LE_CANVAS.test('from "@/src/components/ui/Voiture3D"')).toBe(true);
     expect(CHEMIN_VERS_LE_CANVAS.test('import("./Voiture3D")')).toBe(true);
   });
 
-  it("y est chargé par `dynamic`, jamais par un import statique", () => {
+  it("charge le canvas paresseusement (React.lazy), jamais par un import statique", () => {
     const porte = sourceNue(PORTE_D_ENTREE);
     expect(porte).not.toMatch(/import\s+\w+\s+from\s+["']\.\/Voiture3D["']/);
-    expect(porte).toMatch(/dynamic\(\s*\(\)\s*=>\s*import\(["']\.\/Voiture3D["']\)/);
+    expect(porte).toMatch(/lazy\(\s*\(\)\s*=>\s*import\(["']\.\/Voiture3D["']\)/);
   });
 
-  // ⚠️ Sans `ssr: false`, Next tente de rendre le composant sur le SERVEUR : `three` y
-  // repart dans le bundle serveur et le rendu échoue sur l'absence de `window` — au
-  // mieux. Ce n'est pas un réglage de confort.
-  it("est déclaré sans rendu serveur", () => {
-    expect(sourceNue(PORTE_D_ENTREE)).toMatch(/ssr:\s*false/);
+  it("monte le canvas 3D sous Suspense seulement à l'ouverture", () => {
+    expect(sourceNue(PORTE_D_ENTREE)).toMatch(/Suspense/);
   });
 });

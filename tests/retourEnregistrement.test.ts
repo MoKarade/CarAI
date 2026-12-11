@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   FormulaireReglages,
   RetourEnregistrement,
-} from "@/app/reglages/FormulaireReglages";
+} from "@/src/components/panels/FormulaireReglages";
 
 const rendre = (el: React.ReactElement) => renderToStaticMarkup(el);
 
@@ -50,7 +50,7 @@ describe("FormulaireReglages", () => {
       createElement(
         FormulaireReglages,
         {
-          action: async () => ({ statut: "ok" as const, messages: [] }),
+          onSubmitForm: async () => ({ statut: "ok" as const, messages: [] }),
         },
         createElement("input", { name: "tarifKwh" }),
       ),

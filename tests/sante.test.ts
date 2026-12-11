@@ -1,64 +1,34 @@
-// tests/sante.test.ts — GET /api/sante : santé publique pour la vigie de l'Atelier (#204).
-//
-// `lib/db` n'est PAS importé par les tests (voir son en-tête) : la seule branche testable
-// sans base réelle est « base non configurée », exactement le patron déjà suivi par
-// tests/hubSummary.test.ts. La branche « base configurée mais injoignable » délègue tout à
-// Drizzle/Neon (`db.execute`) et n'a pas de logique propre à re-tester ici.
+// tests/sante.test.ts — GET /api/sante : santé publique de carai-proxy.
 
 import { describe, it, expect } from "vitest";
-import { GET } from "../app/api/sante/route";
+import { createCarAiProxyHandler } from "../cloudrun/proxy/server.mjs";
 import { commitServi } from "../lib/sante";
 
-async function withDatabaseUrl(value: string | undefined, fn: () => Promise<void>) {
-  const before = process.env.DATABASE_URL;
-  if (value === undefined) delete process.env.DATABASE_URL;
-  else process.env.DATABASE_URL = value;
-  try {
-    return await fn();
-  } finally {
-    if (before === undefined) delete process.env.DATABASE_URL;
-    else process.env.DATABASE_URL = before;
-  }
+function appelerSante(env: Record<string, string | undefined> = {}) {
+  const handler = createCarAiProxyHandler({ env });
+  return handler(new Request("https://carai.example.test/api/sante"));
 }
 
 describe("GET /api/sante", () => {
-  it("503 { ok: false, cause: \"base\" } si DATABASE_URL non configuré", async () => {
-    await withDatabaseUrl(undefined, async () => {
-      const res = await GET();
-      expect(res.status).toBe(503);
-      expect(await res.json()).toEqual({ ok: false, cause: "base" });
-    });
+  it('503 { ok: false, cause: "base" } si la base Firestore CarAI n’est pas configurée', async () => {
+    const res = await appelerSante({});
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ ok: false, cause: "base", service: "carai-proxy" });
   });
 
-  it("ne renvoie ni donnée du véhicule ni message d'erreur brut", async () => {
-    await withDatabaseUrl(undefined, async () => {
-      const corps = await (await GET()).text();
-      expect(corps).not.toMatch(/DATABASE_URL|neon|postgres/i);
-    });
+  it("ne renvoie ni donnée du véhicule ni secret", async () => {
+    const corps = await (await appelerSante({})).text();
+    expect(corps).not.toMatch(/DATABASE_URL|SMARTCAR_CLIENT_SECRET|MCP_SIGNING_KEY/i);
   });
 
-  it("Cache-Control: no-store, dans les deux cas", async () => {
-    await withDatabaseUrl(undefined, async () => {
-      const res = await GET();
-      expect(res.headers.get("cache-control")).toBe("no-store");
-    });
+  it("Cache-Control: no-store", async () => {
+    const res = await appelerSante({});
+    expect(res.headers.get("cache-control")).toBe("no-store");
   });
 });
 
-describe("le commit servi (VERCEL_GIT_COMMIT_SHA)", () => {
+describe("le commit servi (COMMIT_SHA)", () => {
   const SHA = "9a1635f4acaafe0cd58d4d82a90d2d893ca324e2";
-
-  async function avecSha(valeur: string | undefined, fn: () => Promise<void>) {
-    const avant = process.env.VERCEL_GIT_COMMIT_SHA;
-    if (valeur === undefined) delete process.env.VERCEL_GIT_COMMIT_SHA;
-    else process.env.VERCEL_GIT_COMMIT_SHA = valeur;
-    try {
-      await fn();
-    } finally {
-      if (avant === undefined) delete process.env.VERCEL_GIT_COMMIT_SHA;
-      else process.env.VERCEL_GIT_COMMIT_SHA = avant;
-    }
-  }
 
   it("valide : un SHA hexadécimal donne ses 7 premiers caractères, en minuscules", () => {
     expect(commitServi(SHA)).toBe("9a1635f");
@@ -72,23 +42,21 @@ describe("le commit servi (VERCEL_GIT_COMMIT_SHA)", () => {
     }
   });
 
-  it("la réponse porte le commit quand la variable est posée (cas ok:false)", async () => {
-    await withDatabaseUrl(undefined, () =>
-      avecSha(SHA, async () => {
-        const res = await GET();
-        expect(res.status).toBe(503);
-        expect(await res.json()).toEqual({ ok: false, cause: "base", commit: "9a1635f" });
-      }),
-    );
+  it("la réponse porte le commit quand COMMIT_SHA est posée", async () => {
+    const res = await appelerSante({ COMMIT_SHA: SHA });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      ok: false,
+      cause: "base",
+      service: "carai-proxy",
+      commit: "9a1635f",
+    });
   });
 
   it("la réponse n'a pas le champ commit quand la variable est absente ou invalide", async () => {
-    await withDatabaseUrl(undefined, async () => {
-      for (const valeur of [undefined, "pas-un-sha"]) {
-        await avecSha(valeur, async () => {
-          expect(await (await GET()).json()).toEqual({ ok: false, cause: "base" });
-        });
-      }
-    });
+    for (const valeur of [undefined, "pas-un-sha"]) {
+      const res = await appelerSante({ COMMIT_SHA: valeur });
+      expect(await res.json()).toEqual({ ok: false, cause: "base", service: "carai-proxy" });
+    }
   });
 });

@@ -141,16 +141,15 @@ describe("ce que le nommage change pour la recharge", () => {
   });
 });
 
-describe("la Server Action revérifie la session (une action est une route publique)", () => {
-  const source = readFileSync("app/activite/actions.ts", "utf8");
-  it("requireSession() vient avant toute lecture ou écriture de la config", () => {
-    const session = source.indexOf("await requireSession()");
-    expect(session).toBeGreaterThan(-1);
-    expect(session).toBeLessThan(source.indexOf("await lireLieux()"));
-    expect(session).toBeLessThan(source.indexOf("await ecrireConfig("));
+describe("les règles Firestore et l'écran Activité protègent l'écriture des lieux", () => {
+  const source = readFileSync("src/pages/ActivitePage.tsx", "utf8");
+  const regles = readFileSync("firestore.rules", "utf8");
+  it("Firestore exige isSystemOwner() et ActivitePage passe par saveLieuxWeb", () => {
+    expect(regles).toContain("allow create: if isSystemOwner()");
+    expect(regles).toContain("allow update: if isSystemOwner()");
+    expect(source).toContain("await saveLieuxWeb(res.lieux)");
   });
   it("le formulaire ne s'affiche que pour une recharge sans lieu ET avec une position", () => {
-    const page = readFileSync("app/activite/page.tsx", "utf8");
-    expect(page).toMatch(/nomLieu === null && position !== null/);
+    expect(source).toMatch(/nomLieu === null && position !== null/);
   });
 });

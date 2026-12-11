@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 describe("pannes de la vue 3D", () => {
-  const source = readFileSync("app/ui/Voiture3D.tsx", "utf8");
+  const source = readFileSync("src/components/ui/Voiture3D.tsx", "utf8");
 
   it("n'ajoute plus le message technique de l'erreur au texte affiché", () => {
     expect(source).not.toMatch(/setPanne\(\s*`[^`]*\$\{e instanceof Error/);

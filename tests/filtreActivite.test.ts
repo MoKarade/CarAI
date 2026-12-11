@@ -20,7 +20,7 @@
 // l'affichage.
 
 import { describe, expect, it } from "vitest";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { blocTelephone, horsMediaQueries, sansCommentairesCss } from "./aides/css";
 
 /** Le source privé de ses commentaires. Les nôtres CITENT les motifs cherchés ici. */
@@ -28,7 +28,7 @@ function sansCommentaires(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 }
 
-const SELECTEUR = "app/ui/SelecteurFenetre.tsx";
+const SELECTEUR = "src/components/ui/SelecteurFenetre.tsx";
 const selecteur = readFileSync(SELECTEUR, "utf8");
 const selecteurCode = sansCommentaires(selecteur);
 
@@ -69,18 +69,15 @@ describe("le sélecteur ne connaît AUCUN écran", () => {
 
 /** Les pages qui affichent le sélecteur, trouvées par balayage de `app/`. */
 function pagesAvecSelecteur(): Array<{ route: string; source: string }> {
+  const routes: Record<string, string> = {
+    "ActivitePage.tsx": "/activite",
+    "TendancesPage.tsx": "/tendances",
+  };
   const trouvees: Array<{ route: string; source: string }> = [];
-  for (const entree of readdirSync("app", { withFileTypes: true })) {
-    if (!entree.isDirectory()) continue;
-    const chemin = `app/${entree.name}/page.tsx`;
-    let source: string;
-    try {
-      source = readFileSync(chemin, "utf8");
-    } catch {
-      continue;
-    }
+  for (const [fichier, route] of Object.entries(routes)) {
+    const source = readFileSync(`src/pages/${fichier}`, "utf8");
     if (!source.includes("<SelecteurFenetre")) continue;
-    trouvees.push({ route: `/${entree.name}`, source: sansCommentaires(source) });
+    trouvees.push({ route, source: sansCommentaires(source) });
   }
   return trouvees;
 }
@@ -108,22 +105,10 @@ describe("chaque écran s'envoie à LUI-MÊME", () => {
 });
 
 describe("Activité lit TOUT l'historique, et filtre ensuite", () => {
-  const activite = sansCommentaires(readFileSync("app/activite/page.tsx", "utf8"));
+  const activite = sansCommentaires(readFileSync("src/pages/ActivitePage.tsx", "utf8"));
 
-  it("les trois lectures d'historique portent la borne complète", () => {
-    // Trois lectures nourrissent les recharges : l'état de charge, le niveau de batterie,
-    // et les POSITIONS — ces dernières décident du lieu, donc du prix. Une seule d'entre
-    // elles restée bornée par la période suffirait à faire retomber les vieilles sessions
-    // sur « lieu non reconnu », donc sans prix, donc un cumul sous-compté en silence.
-    expect(activite).toContain(
-      'serieNumerique("battery_soc", { depuis: null, limite: LIMITE_HISTORIQUE_COMPLET })',
-    );
-    expect(activite).toContain(
-      'serieEtat("charging_status", { depuis: null, limite: LIMITE_HISTORIQUE_COMPLET })',
-    );
-    expect(activite).toContain(
-      "historiquePositions({ depuis: null, limite: LIMITE_HISTORIQUE_COMPLET })",
-    );
+  it("lit tout l'historique sans borne dérivée de la période", () => {
+    expect(activite).toContain("readSnapshotsWeb()");
   });
 
   it("aucune lecture ne repart d'une borne dérivée de la période", () => {
@@ -156,7 +141,7 @@ describe("Activité lit TOUT l'historique, et filtre ensuite", () => {
 // ══════════════════════════════════════════════════════════════════════════════════════
 
 describe("les cibles du sélecteur sur téléphone", () => {
-  const css = sansCommentairesCss(readFileSync("app/globals.css", "utf8"));
+  const css = sansCommentairesCss(readFileSync("src/styles/app.css", "utf8"));
   const grandEcran = horsMediaQueries(css);
 
   it("l'extraction laisse du CSS des deux côtés", () => {

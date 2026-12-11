@@ -1,0 +1,260 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Database: carai (ecosystem-hubperso)
+// ===============================================================
+//
+// Collection: /config/{key}
+//   - key == 'owner': server-only owner UID anchor (client read/write denied)
+//   - other non-secret keys (lease terms, UI settings): verified owner read +
+//     validated create/update (no secrets/apiKeys/tokens allowed).
+//   Fields: ownerUid, key (== docId), value (map|string|number|bool), updatedAt
+//
+// Collection: /snapshotMonths/{monthId} (docId == AAAA-MM)
+//   Telemetry monthly chunked snapshots (Smartcar + Toyota NA).
+//   Verified owner read-only; Cloud Run ADC writes only.
+//
+// Collection: /latestState/current (docId == 'current')
+//   Latest vehicle telemetry state. Verified owner read-only; ADC writes only.
+//
+// Collection: /serviceHistory/{dedupeKey}
+//   Vehicle service records. Verified owner read; verified owner may create/update
+//   ONLY manual entries (source == 'manual'); smartcar/toyota_na are ADC-only.
+//   Fields: ownerUid, source ('smartcar'|'toyota_na'|'manual'), serviceDate (string),
+//     dedupeKey (== docId), odometerAtService?, odometerUnit?, tasks?, serviceType?,
+//     totalCost?, currency?, createdAt, updatedAt
+//
+// Collection: /commandsLog/{id}
+//   Vehicle command audit trail. Verified owner read-only; ADC writes only.
+//
+// Collection: /webhookDeliveries/{eventId}
+//   Smartcar webhook delivery log. Verified owner read-only; ADC writes only.
+//
+// Collection: /pollRuns/{monthId} (docId == AAAA-MM)
+//   Monthly Smartcar poll run log. Verified owner read-only; ADC writes only.
+//
+// Collection: /geocodeCache/{coordKey} (docId == lat4_lng4)
+//   Intersection reverse-geocode cache. Verified owner read-only; ADC writes only.
+//
+// Collection: /otpCodes/{id}
+//   Short-lived Toyota OTP secrets. STRICTLY DENIED to all clients (ADC only).
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isAuthenticated() && request.auth.token.email_verified == true;
+    }
+
+    function isSystemOwner() {
+      return isVerifiedUser() && (
+        request.auth.token.owner == true ||
+        request.auth.token.role == 'owner' ||
+        request.auth.token.admin == true ||
+        (exists(/databases/$(database)/documents/config/owner) &&
+         get(/databases/$(database)/documents/config/owner).data.ownerUid == request.auth.uid)
+      );
+    }
+
+    function isDocOwner() {
+      return isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+    }
+
+    function uidUnchanged() {
+      return !('ownerUid' in request.resource.data) ||
+        request.resource.data.ownerUid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('ownerUid' in request.resource.data) ||
+        request.resource.data.ownerUid == resource.data.ownerUid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMonthId(monthId) {
+      return monthId is string && monthId.matches('^[0-9]{4}-(0[1-9]|1[0-2])$');
+    }
+
+    function isValidCoordKey(coordKey) {
+      return coordKey is string
+        && coordKey.size() >= 3
+        && coordKey.size() <= 40
+        && coordKey.matches('^-?[0-9]{1,2}(\\.[0-9]{1,4})?_-?[0-9]{1,3}(\\.[0-9]{1,4})?$');
+    }
+
+    function isNonSecretKey(key) {
+      return isValidId(key)
+        && key != 'owner'
+        && !key.matches('.*([Ss]ecret|[Tt]oken|[Pp]assword|[Aa]pi[Kk]ey|[Cc]lient[Ss]ecret|[Pp]rivate).*');
+    }
+
+    function hasNoSecretFields(data) {
+      return !('apiKeys' in data)
+        && !('secret' in data)
+        && !('secrets' in data)
+        && !('token' in data)
+        && !('tokens' in data)
+        && !('password' in data)
+        && !('clientSecret' in data)
+        && !('privateKey' in data);
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidConfigDoc(data, key) {
+      return data.keys().hasAll(['ownerUid', 'key', 'value', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'key', 'value', 'updatedAt'])
+        && hasNoSecretFields(data)
+        && data.ownerUid is string && isValidId(data.ownerUid) && data.ownerUid == request.auth.uid
+        && data.key is string && data.key == key && isNonSecretKey(key)
+        && (
+          data.value is bool ||
+          data.value is number ||
+          (data.value is string && data.value.size() <= 5000) ||
+          (data.value is map && data.value.size() <= 30 && hasNoSecretFields(data.value))
+        )
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidManualServiceRecord(data, dedupeKey) {
+      return data.keys().hasAll(['ownerUid', 'source', 'serviceDate', 'dedupeKey', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerUid', 'source', 'serviceDate', 'odometerAtService', 'odometerUnit',
+          'tasks', 'serviceType', 'totalCost', 'currency', 'dedupeKey', 'createdAt', 'updatedAt'
+        ])
+        && hasNoSecretFields(data)
+        && data.ownerUid is string && isValidId(data.ownerUid) && data.ownerUid == request.auth.uid
+        && data.source == 'manual'
+        && data.serviceDate is string && data.serviceDate.size() >= 4 && data.serviceDate.size() <= 40
+        && data.dedupeKey is string && data.dedupeKey == dedupeKey && isValidId(dedupeKey)
+        && (!('odometerAtService' in data) || data.odometerAtService == null || ((data.odometerAtService is int || data.odometerAtService is float) && data.odometerAtService >= 0 && data.odometerAtService <= 2000000))
+        && (!('odometerUnit' in data) || data.odometerUnit == null || (data.odometerUnit is string && data.odometerUnit in ['km', 'mi']))
+        && (!('tasks' in data) || data.tasks == null || (data.tasks is list && data.tasks.size() <= 30 && (data.tasks.size() == 0 || (data.tasks[0] is string && data.tasks[0].size() <= 200 && data.tasks[data.tasks.size() - 1] is string && data.tasks[data.tasks.size() - 1].size() <= 200))))
+        && (!('serviceType' in data) || data.serviceType == null || (data.serviceType is string && data.serviceType in ['dealership', 'manual']))
+        && (!('totalCost' in data) || data.totalCost == null || ((data.totalCost is int || data.totalCost is float) && data.totalCost >= 0 && data.totalCost <= 100000))
+        && (!('currency' in data) || data.currency == null || (data.currency is string && data.currency in ['CAD', 'USD']))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Non-secret app config (config/owner is strictly denied to clients)
+    match /config/{key} {
+      allow get: if isSystemOwner() && isNonSecretKey(key);
+      allow list: if false;
+      allow create: if isSystemOwner()
+        && isNonSecretKey(key)
+        && uidUnchanged()
+        && isValidConfigDoc(incoming(), key)
+        && incoming().updatedAt == request.time;
+      allow update: if isSystemOwner()
+        && isDocOwner()
+        && isNonSecretKey(key)
+        && uidNotModified()
+        && isValidConfigDoc(incoming(), key)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().key == existing().key
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Monthly vehicle telemetry snapshots: verified owner read-only
+    match /snapshotMonths/{monthId} {
+      allow get: if isSystemOwner() && isValidMonthId(monthId);
+      allow list: if isSystemOwner();
+      allow write: if false;
+    }
+
+    // Latest telemetry snapshot: verified owner read-only
+    match /latestState/{docId} {
+      allow get: if isSystemOwner() && docId == 'current';
+      allow list, write: if false;
+    }
+
+    // Service history: verified owner read; manual entries writable by owner
+    match /serviceHistory/{dedupeKey} {
+      allow get: if isSystemOwner() && isValidId(dedupeKey);
+      allow list: if isSystemOwner();
+      allow create: if isSystemOwner()
+        && isValidId(dedupeKey)
+        && uidUnchanged()
+        && isValidManualServiceRecord(incoming(), dedupeKey)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSystemOwner()
+        && isDocOwner()
+        && isValidId(dedupeKey)
+        && uidNotModified()
+        && existing().source == 'manual'
+        && isValidManualServiceRecord(incoming(), dedupeKey)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().dedupeKey == existing().dedupeKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isSystemOwner() && isDocOwner() && existing().source == 'manual' && isValidId(dedupeKey);
+    }
+
+    // Vehicle commands audit log: verified owner read-only
+    match /commandsLog/{id} {
+      allow get: if isSystemOwner() && isValidId(id);
+      allow list: if isSystemOwner();
+      allow write: if false;
+    }
+
+    // Smartcar webhook delivery log: verified owner read-only
+    match /webhookDeliveries/{eventId} {
+      allow get: if isSystemOwner() && isValidId(eventId);
+      allow list: if isSystemOwner();
+      allow write: if false;
+    }
+
+    // Smartcar monthly poll run logs: verified owner read-only
+    match /pollRuns/{monthId} {
+      allow get: if isSystemOwner() && isValidMonthId(monthId);
+      allow list: if isSystemOwner();
+      allow write: if false;
+    }
+
+    // Reverse geocode intersection cache: verified owner read-only
+    match /geocodeCache/{coordKey} {
+      allow get: if isSystemOwner() && isValidCoordKey(coordKey);
+      allow list: if isSystemOwner();
+      allow write: if false;
+    }
+
+    // Toyota OTP codes: strictly server-only (never readable or writable by clients)
+    match /otpCodes/{id} {
+      allow read, write: if false;
+    }
+  }
+}

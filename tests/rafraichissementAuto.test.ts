@@ -9,7 +9,7 @@ import {
   demarrerRafraichissement,
   INTERVALLE_DONNEES_MS,
   type CibleVisibilite,
-} from "../app/donnees/planificateurRafraichissement";
+} from "../src/components/panels/planificateurRafraichissement";
 
 function fausseCible(etat: string) {
   let ecouteur: (() => void) | null = null;
@@ -83,17 +83,17 @@ describe("planificateur de rafraîchissement", () => {
 });
 
 describe("pages lourdes", () => {
-  for (const page of ["app/tendances/page.tsx", "app/activite/page.tsx"]) {
+  for (const page of ["src/pages/TendancesPage.tsx", "src/pages/ActivitePage.tsx"]) {
     it(`${page} n'a pas de rafraîchissement automatique`, () => {
       const code = readFileSync(page, "utf8");
-      expect(code).not.toContain("RafraichissementAuto");
+      expect(code).not.toContain("<RafraichissementAuto");
       expect(code).toContain("BoutonRafraichir");
     });
   }
 
   it("/donnees garde le rafraîchissement auto (à 15 min)", () => {
-    expect(readFileSync("app/donnees/page.tsx", "utf8")).toContain("RafraichissementAuto");
-    expect(readFileSync("app/donnees/rafraichissement.tsx", "utf8")).toContain(
+    expect(readFileSync("src/pages/DonneesPage.tsx", "utf8")).toContain("RafraichissementAuto");
+    expect(readFileSync("src/components/panels/RafraichissementAuto.tsx", "utf8")).toContain(
       "INTERVALLE_DONNEES_MS",
     );
   });

@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { horsMediaQueries, regleCss, sansCommentairesCss } from "./aides/css";
 
-const brut = readFileSync("app/globals.css", "utf8");
+const brut = readFileSync("src/styles/app.css", "utf8");
 const css = sansCommentairesCss(brut);
 
 /** Tout ce qui vit sous `@media (min-width: 900px)`, accolades comptées. PURE. */
@@ -68,19 +68,19 @@ describe("chaque écran pose réellement ses groupes en colonnes", () => {
     (readFileSync(fichier, "utf8").match(/className="colonnes-pc"/g) ?? []).length;
 
   it("Tendances : deux groupes (état + consommation, déductions + bail)", () => {
-    expect(compte("app/tendances/page.tsx")).toBe(2);
+    expect(compte("src/pages/TendancesPage.tsx")).toBe(2);
   });
 
   it("Activité : le fil des journées", () => {
-    expect(compte("app/activite/page.tsx")).toBe(1);
+    expect(compte("src/pages/ActivitePage.tsx")).toBe(1);
   });
 
   it("Données : cadence du poll + livraisons du webhook", () => {
-    expect(compte("app/donnees/page.tsx")).toBe(1);
+    expect(compte("src/pages/DonneesPage.tsx")).toBe(1);
   });
 
   it("Activité range bien les JOURNÉES dans le groupe, pas la carte ni les courbes", () => {
-    const src = readFileSync("app/activite/page.tsx", "utf8");
+    const src = readFileSync("src/pages/ActivitePage.tsx", "utf8");
     const debut = src.indexOf('className="colonnes-pc"');
     const fin = src.indexOf("</div>", debut);
     const groupe = src.slice(debut, fin);

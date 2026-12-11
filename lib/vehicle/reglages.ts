@@ -23,7 +23,7 @@
 // gratuite. Les deux sont des réponses légitimes et différentes, et le parseur les
 // distingue — c'est tout l'objet de `nombreOuNull`.
 
-import { SchemaBail, type Bail } from "@/lib/config";
+import { SchemaBail, type Bail } from "@/lib/vehicle/configPure";
 
 export interface ResultatReglages {
   ok: boolean;

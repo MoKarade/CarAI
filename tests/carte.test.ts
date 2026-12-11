@@ -251,8 +251,8 @@ describe("le nom de classe des tuiles de carte", () => {
   // empêcher, sans que rien ne le signale, puisque le test ne lisait qu'un seul fichier.
   // Un garde qui ne regarde qu'un exemplaire d'une classe de fichiers a un trou par
   // construction : il faut l'ouvrir sur la famille entière.
-  const composants = ["app/ui/Carte.tsx", "app/ui/CarteInteractive.tsx"];
-  const css = readFileSync("app/globals.css", "utf8");
+  const composants = ["src/components/ui/Carte.tsx", "src/components/ui/CarteInteractive.tsx"];
+  const css = readFileSync("src/styles/app.css", "utf8");
 
   it.each(composants)("%s n'utilise pas `tuile` — ce nom est celui du tableau de bord", (f) => {
     const composant = readFileSync(f, "utf8");

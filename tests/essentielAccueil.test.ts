@@ -13,7 +13,7 @@
 //      cloche », tous les jours de l'année. Un avertissement permanent est un avertissement
 //      mort — leçon payée sur DriveAI, re-payée ici.
 //
-// ⚠️ LE SCAN LIT LA SOURCE DÉCOMMENTÉE. Les commentaires de `app/page.tsx` citent le
+// ⚠️ LE SCAN LIT LA SOURCE DÉCOMMENTÉE. Les commentaires de `src/pages/AccueilPage.tsx` citent le
 // libellé « Aujourd'hui » qui vient d'être retiré, et citent « Rien à signaler » pour
 // raconter ce qui a disparu. Une garde qui lirait le brut se prouverait fausse sur
 // l'explication de sa propre existence.
@@ -34,7 +34,7 @@ export function libellesRendus(source: string): string[] {
   return [...source.matchAll(/libelle:\s*([^\n]+),\n/g)].map((m) => m[1]!.trim());
 }
 
-const brut = readFileSync("app/page.tsx", "utf8");
+const brut = readFileSync("src/pages/AccueilPage.tsx", "utf8");
 const code = sansCommentaires(brut);
 
 /**

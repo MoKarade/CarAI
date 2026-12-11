@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 describe("indicateurs des Réglages", () => {
-  const source = readFileSync("app/reglages/page.tsx", "utf8");
+  const source = readFileSync("src/pages/ReglagesPage.tsx", "utf8");
 
   it("dit « Réception des données » et « Relevé de secours »", () => {
     expect(source).toContain("Réception des données : rien reçu pour l’instant");

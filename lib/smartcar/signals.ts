@@ -26,7 +26,7 @@
 // jour où la doc est lisible, on corrige la table SANS avoir perdu un seul octet
 // d'historique. C'est la seule conception qui reste honnête sous incertitude.
 
-import type { LocationType, MetricType, NouveauSnapshot } from "@/lib/db/schema";
+import type { LocationType, MetricType, NouveauSnapshot } from "@/lib/db/types";
 
 /** Signal V3 tel qu'il arrive, tolérant sur la forme exacte de l'enveloppe (voir plus bas). */
 export interface SignalBrut {

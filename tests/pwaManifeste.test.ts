@@ -24,10 +24,15 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import manifeste from "../app/manifest";
 
 const RACINE = join(__dirname, "..");
-const m = manifeste();
+const m = JSON.parse(readFileSync(join(RACINE, "public/manifest.webmanifest"), "utf8")) as {
+  id?: string;
+  display?: string;
+  scope?: string;
+  launch_handler?: { client_mode?: string };
+  icons?: Array<{ src: string; sizes?: string; type?: string; purpose?: string }>;
+};
 const icones = m.icons ?? [];
 const aPourRole = (i: { purpose?: string }, role: string) => (i.purpose ?? "any").split(/\s+/).includes(role);
 const chemin = (src: string) => join(RACINE, "public", src.replace(/^\//, ""));

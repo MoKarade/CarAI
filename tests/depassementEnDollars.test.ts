@@ -5,28 +5,13 @@
 // connu ET qu'un dépassement est projeté, il est dit « estimation », et un coût inconnu ne
 // devient jamais « 0 $ ». La base et l'odomètre sont des doublures.
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const base = vi.hoisted(() => ({
-  lignes: [] as { value: unknown }[],
-  odometre: [] as { km: number; mesureLe: Date }[],
-}));
-
-vi.mock("@/lib/db", () => ({
-  baseConfiguree: () => true,
-  db: {
-    select: () => ({
-      from: () => ({ where: () => ({ limit: async () => base.lignes }) }),
-    }),
-  },
-}));
-vi.mock("@/lib/vehicle/history", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/vehicle/history")>()),
-  historiqueOdometre: async () => base.odometre,
-}));
-
-import { outilParNom } from "@/lib/mcp/outils";
+import { describe, expect, it } from "vitest";
+import { writeConfigEntry } from "@/lib/db/firestoreAdapter";
 import { calculerEtatBail, libelleDepassementProjete } from "@/lib/vehicle/lease";
+import { createCarAiMcpHandler } from "../cloudrun/proxy/carai-mcp.mjs";
+import { baseFirestoreTest, semerSnapshots } from "./aides/baseFirestore";
+
+const fx = baseFirestoreTest();
 
 const maintenant = new Date("2027-08-05T12:00:00.000Z");
 
@@ -94,21 +79,36 @@ describe("libelleDepassementProjete", () => {
   });
 });
 
-describe("outil MCP bail", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(maintenant);
-    base.lignes = [];
-    base.odometre = ROULE_BEAUCOUP;
-  });
-
-  async function bail() {
-    return (await outilParNom("bail")!.executer({})) as Record<string, unknown>;
+describe("outil MCP carai_lease_and_service (dépassement en dollars)", () => {
+  async function bailMcp() {
+    const handler = createCarAiMcpHandler({
+      firestore: fx.client(),
+      mcpToken: "tok",
+      now: () => maintenant.getTime(),
+    });
+    const res = await handler(
+      new Request("https://carai.example.test/api/mcp", {
+        method: "POST",
+        headers: { authorization: "Bearer tok", "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "carai_lease_and_service", arguments: {} },
+        }),
+      }),
+    );
+    const json = (await res.json()) as { result: { content: Array<{ text: string }> } };
+    return JSON.parse(json.result.content[0]!.text).bail as Record<string, unknown>;
   }
 
   it("avec tarif et dépassement : donne le coût estimé en plus des kilomètres", async () => {
-    base.lignes = [{ value: { ...BAIL, coutParKmExcedentaire: 0.15 } }];
-    const r = await bail();
+    await writeConfigEntry("bail", { ...BAIL, coutParKmExcedentaire: 0.15 }, { client: fx.client() });
+    await semerSnapshots(
+      ROULE_BEAUCOUP.map((o) => ({ recordedAt: o.mesureLe, source: "smartcar", metricType: "odometer", valueNumeric: o.km })),
+      fx.client(),
+    );
+    const r = await bailMcp();
     expect(r.coutDepassementProjete).toBeCloseTo(etat(0.15).coutDepassementProjete!, 5);
     expect(r.depassementProjeteKm).toBeCloseTo(etat(0.15).depassementProjete!, 5);
     expect(r.devise).toBe("CAD");
@@ -117,17 +117,24 @@ describe("outil MCP bail", () => {
   });
 
   it("sans tarif : aucun champ en dollars, la limite le dit", async () => {
-    base.lignes = [{ value: BAIL }];
-    const r = await bail();
+    await writeConfigEntry("bail", BAIL, { client: fx.client() });
+    await semerSnapshots(
+      ROULE_BEAUCOUP.map((o) => ({ recordedAt: o.mesureLe, source: "smartcar", metricType: "odometer", valueNumeric: o.km })),
+      fx.client(),
+    );
+    const r = await bailMcp();
     expect(r).not.toHaveProperty("coutDepassementProjete");
     expect(r).not.toHaveProperty("coutDepassement");
     expect((r.limites as string[]).some((l) => l.includes("Tarif au kilomètre"))).toBe(true);
   });
 
   it("avec tarif mais sans dépassement : aucun champ en dollars", async () => {
-    base.lignes = [{ value: { ...BAIL, coutParKmExcedentaire: 0.15 } }];
-    base.odometre = ROULE_PEU;
-    const r = await bail();
+    await writeConfigEntry("bail", { ...BAIL, coutParKmExcedentaire: 0.15 }, { client: fx.client() });
+    await semerSnapshots(
+      ROULE_PEU.map((o) => ({ recordedAt: o.mesureLe, source: "smartcar", metricType: "odometer", valueNumeric: o.km })),
+      fx.client(),
+    );
+    const r = await bailMcp();
     expect(r).not.toHaveProperty("coutDepassementProjete");
   });
 });

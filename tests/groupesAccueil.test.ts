@@ -23,7 +23,7 @@ import { readFileSync } from "node:fs";
 import { horsMediaQueries } from "./aides/css";
 import { clarteOklab } from "./aides/couleurs";
 
-const css = readFileSync("app/globals.css", "utf8");
+const css = readFileSync("src/styles/app.css", "utf8");
 // ⚠️ Commentaires retirés AVANT toute assertion : ce fichier en contient qui citent les
 // sélecteurs dont on parle, et un test qui matche un commentaire passe au vert en ne
 // prouvant rien. Le piège s'est déjà produit deux fois sur ce dépôt.

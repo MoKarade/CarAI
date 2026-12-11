@@ -18,8 +18,8 @@
 // Les deux sont vraies quelle que soit la pression nominale, et une crevaison lente
 // déclenche la seconde avant que la première ne soit visible.
 
-import { rouesDuJson } from "@/lib/vehicle/analyse";
-import type { MesureQualifiee } from "@/lib/vehicle/state";
+import { rouesDuJson } from "@/lib/vehicle/analysePure";
+import type { MesureQualifiee } from "@/lib/vehicle/statePure";
 
 export type Gravite = "alerte" | "avertissement";
 

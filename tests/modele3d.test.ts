@@ -155,7 +155,7 @@ describe("le rendu ne refait pas ce que le fichier fait déjà", () => {
   // pas de WebGL. Elle épingle le geste exact qui a couché la voiture — une rotation
   // appliquée à la scène chargée, par-dessus celle que les nœuds portent déjà.
   const source = sansCommentairesJsx(
-    readFileSync(resolve(process.cwd(), "app/ui/Voiture3D.tsx"), "utf8"),
+    readFileSync(resolve(process.cwd(), "src/components/ui/Voiture3D.tsx"), "utf8"),
   );
 
   it("ne touche pas à l'orientation de la scène chargée", () => {
@@ -170,7 +170,7 @@ describe("le rendu ne refait pas ce que le fichier fait déjà", () => {
   // Anti-vacuité : sans elle, les deux assertions ci-dessus passeraient sur un fichier vide.
   it("lit bien le composant de rendu, décommenté", () => {
     expect(source).toContain("scene.add(gltf.scene)");
-    expect(readFileSync(resolve(process.cwd(), "app/ui/Voiture3D.tsx"), "utf8")).toContain(
+    expect(readFileSync(resolve(process.cwd(), "src/components/ui/Voiture3D.tsx"), "utf8")).toContain(
       "partait couchée",
     );
     expect(source).not.toContain("partait couchée");

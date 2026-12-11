@@ -14,11 +14,7 @@ export const DUREE_CACHE_SANTE_MS = 45_000;
 type Sonde = () => Promise<boolean>;
 
 /**
- * Le commit servi, en 7 caractères : de quoi voir, après un retour en arrière, quel
- * déploiement le domaine sert vraiment (un alias Vercel peut rester figé sur un ancien).
- * `VERCEL_GIT_COMMIT_SHA` est public (aucun secret, aucune donnée du véhicule). Une valeur
- * absente ou qui n'est pas un SHA hexadécimal d'au moins 7 caractères rend `undefined` :
- * jamais une valeur inventée.
+ * Le commit servi, en 7 caractères : de quoi voir quel déploiement répond.
  */
 export function commitServi(sha: string | undefined): string | undefined {
   if (!sha || !/^[0-9a-f]{7,40}$/i.test(sha)) return undefined;

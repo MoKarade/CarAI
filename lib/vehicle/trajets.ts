@@ -66,7 +66,7 @@
 // ping de stationnement de la veille. Sans relevé intermédiaire, rien ne change — la
 // fonction ne peut que resserrer, jamais élargir.
 
-import { distanceKm, lienCarte, type PointPosition } from "@/lib/vehicle/position";
+import { distanceKm, lienCarte, type PointPosition } from "@/lib/vehicle/positionPure";
 import type { PointOdometre } from "@/lib/vehicle/lease";
 
 export interface Trajet {

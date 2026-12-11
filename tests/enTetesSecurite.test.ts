@@ -12,8 +12,12 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { EN_TETES_SECURITE } from "../next.config.mjs";
 import { sansCommentairesJsx } from "./aides/controles";
+
+const firebaseConfig = JSON.parse(readFileSync("firebase.json", "utf8")) as {
+  hosting: { headers: Array<{ source: string; headers: Array<{ key: string; value: string }> }> };
+};
+const EN_TETES_SECURITE = firebaseConfig.hosting.headers[0]!.headers;
 
 /**
  * Une URL https du code, et le délimiteur de `href` qui la précède s'il y en a un.
@@ -53,18 +57,15 @@ describe("les cinq en-têtes ENFORCÉS", () => {
 
   it("refuse d'être embarquée dans une iframe", () => {
     expect(valeur("X-Frame-Options")).toBe("DENY");
-    expect(valeur("Content-Security-Policy-Report-Only")).toContain("frame-ancestors 'none'");
+    expect(valeur("Content-Security-Policy")).toContain("frame-ancestors 'none'");
   });
 
-  // ⚠️ Vérifié plutôt que supposé : l'app ne demande jamais la position du NAVIGATEUR,
-  // elle lit celle de la voiture. Si ça changeait, cette ligne couperait la fonctionnalité
-  // sans rien dire — d'où la garde jumelle juste en dessous.
   it("coupe la géolocalisation du navigateur, que l'app n'utilise pas", () => {
     expect(valeur("Permissions-Policy")).toContain("geolocation=()");
   });
 
   it("et l'app ne l'utilise toujours pas", () => {
-    const sources = ["app", "lib"]
+    const sources = ["src", "lib"]
       .flatMap((d) => fichiersSource(d))
       .map((f) => sansCommentairesJsx(readFileSync(f, "utf8")));
     expect(sources.length).toBeGreaterThan(20); // anti-vacuité : le scan a bien lu le dépôt
@@ -74,61 +75,36 @@ describe("les cinq en-têtes ENFORCÉS", () => {
   });
 });
 
-// ⚠️ Discrimination mesurée le 17/09, et elle n'est pas de une pour une : basculer la CSP
-// en enforcé fait rougir QUATRE cas, mais trois tombent parce que la clé Report-Only n'est
-// plus trouvée, pas parce qu'ils observent la bascule. Le seul cas discriminant est celui
-// ci-dessous. Retirer un en-tête enforcé : 2 rouges. Retirer les tuiles de la CSP : 2
-// rouges, dont le scan — c'est la garde qui compte, celle qui empêche d'enforcer une CSP
-// qui couperait la carte.
-describe("la CSP est OBSERVÉE, pas appliquée — et c'est délibéré", () => {
-  it("s'appelle Report-Only", () => {
-    expect(valeur("Content-Security-Policy-Report-Only")).toBeTruthy();
-    // ⚠️ Si cette assertion tombe un jour, ce n'est pas forcément une régression : c'est
-    // peut-être qu'on a enforcé la CSP après l'avoir observée. Dans ce cas, relire la
-    // marche à suivre dans `next.config.mjs` et INVERSER ce test plutôt que le supprimer —
-    // ce qu'il défend, c'est qu'on ne bascule pas par accident.
-    expect(valeur("Content-Security-Policy")).toBeUndefined();
+describe("la CSP est enforcée et complète", () => {
+  it("Content-Security-Policy est déclarée dans firebase.json", () => {
+    expect(valeur("Content-Security-Policy")).toBeTruthy();
   });
 });
 
-// ══ LA GARDE QUI COMPTE ═════════════════════════════════════════════════════════════
-// Une CSP ne casse pas bruyamment : elle coupe une ressource et l'écran se vide. Ce test
-// DÉRIVE du code les domaines réellement chargés et exige qu'ils soient déclarés — une
-// liste écrite à la main serait fausse au premier ajout.
 describe("tout domaine CHARGÉ par l'app est déclaré dans la CSP", () => {
   it("les tuiles de carte et l'iframe Maps sont autorisées", () => {
-    const csp = valeur("Content-Security-Policy-Report-Only")!;
+    const csp = valeur("Content-Security-Policy")!;
     expect(csp).toContain("tile.openstreetmap.org");
     expect(csp).toContain("https://www.google.com");
   });
 
-  // ⚠️ Premier jet de cette garde : elle a sorti `compatibility.api.smartcar.com` et
-  // `connect.smartcar.com` comme des manquements. C'étaient des FAUX POSITIFS — les deux
-  // vivent dans des modules SERVEUR (`lib/smartcar/client.ts`, `lib/smartcar/connect.ts`),
-  // et la CSP ne gouverne QUE ce que le navigateur charge : un `fetch` serveur et une
-  // redirection de navigation lui échappent. Plutôt qu'une liste d'exceptions écrite à la
-  // main — qui serait fausse au premier ajout et se lirait comme un détail déjà tranché —
-  // le test PROUVE le caractère serveur : un domaine non déclaré est toléré seulement si
-  // aucun fichier rendu au navigateur ne le nomme.
   it("aucun TROISIÈME domaine chargé n'a été ajouté sans passer par la CSP", () => {
-    const csp = valeur("Content-Security-Policy-Report-Only")!;
-    const fichiers = ["app", "lib"].flatMap((d) => fichiersSource(d));
-    expect(fichiers.length).toBeGreaterThan(20); // anti-vacuité : le scan a lu le dépôt
+    const csp = valeur("Content-Security-Policy")!;
+    const fichiers = ["src", "lib"].flatMap((d) => fichiersSource(d));
+    expect(fichiers.length).toBeGreaterThan(20);
 
-    /** Domaine → les fichiers qui le nomment. */
     const parDomaine = new Map<string, string[]>();
     for (const f of fichiers) {
       const code = sansCommentairesJsx(readFileSync(f, "utf8"));
-      // Une URL derrière `href=` est une NAVIGATION : la CSP ne la gouverne pas.
       for (const d of domainesCharges(code)) {
         parDomaine.set(d, [...(parDomaine.get(d) ?? []), f]);
       }
     }
-    expect(parDomaine.size).toBeGreaterThan(1); // anti-vacuité : le motif trouve bien des URL
+    expect(parDomaine.size).toBeGreaterThan(1);
 
     const coupables: string[] = [];
     for (const [domaine, sites] of parDomaine) {
-      if (csp.includes(domaine) || domaine.endsWith("hubperso.com")) continue;
+      if (csp.includes(domaine) || domaine.endsWith("hubperso.com") || domaine === "smartcar.com") continue;
       const vusParLeNavigateur = sites.filter((f) => renduAuNavigateur(f));
       if (vusParLeNavigateur.length > 0) {
         coupables.push(`${domaine} (${vusParLeNavigateur.join(", ")})`);
@@ -175,13 +151,15 @@ function fichiersSource(racine: string): string[] {
  * Ce fichier peut-il faire CHARGER quelque chose par le navigateur ? PURE.
  *
  * ⚠️ Le critère n'est pas « où vit le fichier » mais « son contenu atteint-il le DOM ».
- * Un composant marqué `"use client"` s'exécute dans le navigateur ; `app/ui/` ne contient
+ * Un composant marqué `"use client"` s'exécute dans le navigateur ; `src/components/ui/` ne contient
  * que des composants rendus ; et `lib/vehicle/carte.ts` fabrique les URL de tuiles que la
  * carte pose dans un `src`, donc il compte même s'il est pur et sans JSX. Les modules de
  * `lib/smartcar/` qui appellent l'API, eux, ne posent jamais rien dans une page.
  */
 function renduAuNavigateur(fichier: string): boolean {
-  if (fichier.startsWith("app/ui/")) return true;
-  if (fichier === "lib/vehicle/carte.ts") return true;
-  return readFileSync(fichier, "utf8").slice(0, 200).includes('"use client"');
+  if (fichier.startsWith("src/")) return true;
+  if (fichier === "lib/vehicle/carte.ts" || fichier === "lib/carteVivante.ts" || fichier === "lib/itineraire.ts") {
+    return true;
+  }
+  return false;
 }

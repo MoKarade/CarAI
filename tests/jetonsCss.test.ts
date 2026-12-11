@@ -14,7 +14,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const CSS = readFileSync("app/globals.css", "utf8");
+const CSS = readFileSync("src/styles/app.css", "utf8");
 
 /** Les jetons DÉCLARÉS en CSS : `--x: …` dans n'importe quel bloc. */
 function declaresCss(source: string): Set<string> {
@@ -25,7 +25,7 @@ function declaresCss(source: string): Set<string> {
  * Les jetons posés en STYLE INLINE depuis le TSX (`style={{ ["--x"]: … }}`).
  *
  * ⚠️ Sans eux la garde ferait des faux positifs sur du code parfaitement sain : `--x` et
- * `--y` des pastilles de graphique sont posés par `app/ui/Graphique.tsx`, jamais par le CSS.
+ * `--y` des pastilles de graphique sont posés par `src/components/ui/Graphique.tsx`, jamais par le CSS.
  * Une garde qui crie sur du code vivant apprend à être ignorée.
  */
 function declaresTsx(): Set<string> {
@@ -41,7 +41,7 @@ function declaresTsx(): Set<string> {
       }
     }
   };
-  parcourir("app");
+  parcourir('src');
   return trouves;
 }
 
@@ -64,7 +64,7 @@ describe("jetons CSS", () => {
 
   it("reconnaît bien les jetons posés en style inline (sinon elle crierait sur du code sain)", () => {
     // Témoin nommé : `--x` n'existe QUE dans le TSX. S'il n'était pas vu, le test précédent
-    // rougirait sur `app/ui/Graphique.tsx`, qui est parfaitement correct.
+    // rougirait sur `src/components/ui/Graphique.tsx`, qui est parfaitement correct.
     expect(declaresTsx().has("--x")).toBe(true);
   });
 });

@@ -14,8 +14,8 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { registerCommands } from "@/mcp/tools/commands.tools";
+import { createCarAiMcpHandler } from "../cloudrun/proxy/carai-mcp.mjs";
+import { createMemoryCarAiClient } from "@/lib/db/firestoreAdapter";
 
 const sha = (s: string): string => createHash("sha256").update(s).digest("hex");
 
@@ -170,11 +170,26 @@ describe("aucune donnée personnelle dans les fichiers versionnés", () => {
     expect(empreintesInterdites("texte neutre sans rien", ensemblesFictifs)).toEqual([]);
   });
 
-  it("aucune commande n'est appelable depuis l'assistant (lecture seule)", () => {
-    const server = new McpServer({ name: "test-server", version: "1.0.0" });
-    registerCommands(server);
-    // @ts-expect-error _registeredTools est une propriété interne de McpServer
-    const registeredTools = server._registeredTools ?? {};
-    expect(Object.keys(registeredTools)).toEqual([]);
+  it("toute commande MCP est bloquée sans MCP_ENABLE_COMMANDS=true (triple verrou)", async () => {
+    const handler = createCarAiMcpHandler({
+      firestore: createMemoryCarAiClient(),
+      mcpToken: "tok",
+      mcpEnableCommands: "false",
+    });
+    const res = await handler(
+      new Request("https://carai.example.test/api/mcp", {
+        method: "POST",
+        headers: { authorization: "Bearer tok", "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "carai_manage_command", arguments: { action: "lock" } },
+        }),
+      }),
+    );
+    const json = (await res.json()) as { result: { isError: boolean; content: Array<{ text: string }> } };
+    expect(json.result.isError).toBe(true);
+    expect(json.result.content[0]!.text).toContain("MCP_ENABLE_COMMANDS");
   });
 });

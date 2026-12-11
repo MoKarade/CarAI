@@ -8,7 +8,6 @@
 //      Smartcar. Prouvé contre un vrai Postgres, comme la réservation du bouton.
 
 import { describe, expect, it } from "vitest";
-import { appConfig } from "@/lib/db/schema";
 import {
   CLE_SYNCHRO_ENTRETIENS,
   PLANCHER_ENTRETIENS_MS,
@@ -16,10 +15,9 @@ import {
 } from "@/lib/smartcar/entretiens";
 import { reserverCreneau } from "@/lib/vehicle/creneau";
 import { deciderRafraichissement } from "@/lib/vehicle/rafraichissement";
-import { baseDeTest } from "./aides/basePGlite";
+import { baseFirestoreTest } from "./aides/baseFirestore";
 
-type Dbx = NonNullable<Parameters<typeof reserverCreneau>[0]["dbx"]>;
-const dbx = baseDeTest([appConfig]).base as unknown as Dbx;
+const fx = baseFirestoreTest();
 
 const T = (ms: number) => new Date(Date.UTC(2026, 8, 18, 12, 0, 0) + ms);
 
@@ -59,7 +57,7 @@ describe("le créneau de 24 h — un appel Smartcar par jour, pas un par poll", 
     reserverCreneau({
       cle: CLE_SYNCHRO_ENTRETIENS,
       plancherMs: PLANCHER_ENTRETIENS_MS,
-      dbx,
+      client: fx.client(),
       maintenant,
     });
 
@@ -90,7 +88,7 @@ describe("le créneau de 24 h — un appel Smartcar par jour, pas un par poll", 
       await reserverCreneau({
         cle: "poll.rafraichirManuel",
         plancherMs: 60_000,
-        dbx,
+        client: fx.client(),
         maintenant: T(0),
       }),
     ).toBe(true);
@@ -107,14 +105,14 @@ describe("⚠️ la fonction PURE et la RÉSERVATION doivent être d'accord", ()
     const pile = T(plancherMs);
 
     expect(
-      await reserverCreneau({ cle: "test.accord", plancherMs, dbx, maintenant: pose }),
+      await reserverCreneau({ cle: "test.accord", plancherMs, client: fx.client(), maintenant: pose }),
     ).toBe(true);
 
     const cotePure = deciderRafraichissement({ dernier: pose, maintenant: pile, plancherMs });
     const coteBase = await reserverCreneau({
       cle: "test.accord",
       plancherMs,
-      dbx,
+      client: fx.client(),
       maintenant: pile,
     });
 
@@ -127,13 +125,13 @@ describe("⚠️ la fonction PURE et la RÉSERVATION doivent être d'accord", ()
     const pose = T(0);
     const avant = T(plancherMs - 1);
 
-    await reserverCreneau({ cle: "test.accord2", plancherMs, dbx, maintenant: pose });
+    await reserverCreneau({ cle: "test.accord2", plancherMs, client: fx.client(), maintenant: pose });
 
     expect(
       deciderRafraichissement({ dernier: pose, maintenant: avant, plancherMs }).autorise,
     ).toBe(false);
     expect(
-      await reserverCreneau({ cle: "test.accord2", plancherMs, dbx, maintenant: avant }),
+      await reserverCreneau({ cle: "test.accord2", plancherMs, client: fx.client(), maintenant: avant }),
     ).toBe(false);
   });
 });

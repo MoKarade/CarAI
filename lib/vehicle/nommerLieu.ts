@@ -22,7 +22,7 @@
 // une borne horaire dont la durée n'est qu'une fenêtre entre deux relevés, qui reste un
 // plafond et le dit, comme pour tous les lieux horaires.
 
-import { SchemaLieux, type Lieu } from "@/lib/config";
+import { SchemaLieux, type Lieu } from "@/lib/vehicle/configPure";
 import { distanceM } from "@/lib/vehicle/tarifsBornes";
 
 /** Rayon d'appariement d'un lieu nommé d'un geste : celui de Réglages par défaut. */

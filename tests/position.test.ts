@@ -5,7 +5,6 @@
 // (un tracé déformé raconte un trajet qui n'a pas eu lieu).
 
 import { describe, expect, it } from "vitest";
-import { vehicleSnapshots } from "@/lib/db/schema";
 import {
   coordonneesDuJson,
   distanceKm,
@@ -15,7 +14,7 @@ import {
   traceTrajet,
   type PointPosition,
 } from "@/lib/vehicle/position";
-import { baseDeTest } from "./aides/basePGlite";
+import { baseFirestoreTest, semerSnapshots } from "./aides/baseFirestore";
 
 const P = (lat: number, lng: number, h = 12): PointPosition => ({
   t: new Date(Date.UTC(2026, 7, 12, h, 0, 0)),
@@ -178,51 +177,53 @@ describe("lienCarte et formaterCoordonnee", () => {
   });
 });
 
-// ══ LECTURE EN BASE, sur le VRAI schéma ══════════════════════════════════════════════
+// ══ LECTURE EN BASE FIRESTORE ═════════════════════════════════════════════════════════
 describe("historiquePositions", () => {
-  const dbTest = baseDeTest([vehicleSnapshots]).base;
-  const dbx = dbTest as unknown as Parameters<typeof historiquePositions>[0] extends
-    | { dbx?: infer D }
-    | undefined
-    ? D
-    : never;
+  const fx = baseFirestoreTest();
 
   const T = (h: number) => new Date(Date.UTC(2026, 7, 12, h, 0, 0));
 
   it("rend les positions du plus ANCIEN au plus récent, coordonnées lues", async () => {
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: T(9), source: "smartcar", metricType: "location", signalCode: "location-preciselocation", locationType: "last_parked", valueJson: { latitude: 46.8, longitude: -71.2 } },
-      { recordedAt: T(11), source: "smartcar", metricType: "location", signalCode: "location-preciselocation", locationType: "real_time", valueJson: { latitude: 46.85, longitude: -71.25 } },
-    ]);
+    await semerSnapshots(
+      [
+        { recordedAt: T(9), source: "smartcar", metricType: "location", signalCode: "location-preciselocation", locationType: "last_parked", valueJson: { latitude: 46.8, longitude: -71.2 } },
+        { recordedAt: T(11), source: "smartcar", metricType: "location", signalCode: "location-preciselocation", locationType: "real_time", valueJson: { latitude: 46.85, longitude: -71.25 } },
+      ],
+      fx.client(),
+    );
 
-    const points = await historiquePositions({ dbx });
+    const points = await historiquePositions({ client: fx.client() });
     expect(points.map((p) => p.lat)).toEqual([46.8, 46.85]);
     expect(points[1]!.type).toBe("real_time");
   });
 
   it("capte une position publiée sous un code INCONNU, via son location_type", async () => {
-    // La porte d'entrée n'est pas la seule métrique `location` : une source future peut
-    // publier ailleurs. Sans cette seconde clause, le trajet perdrait ces points en silence.
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: T(10), source: "toyota_na", metricType: "mystere", signalCode: "x", locationType: "last_parked", valueJson: { lat: 46.9, lng: -71.3 } },
-    ]);
-    const points = await historiquePositions({ dbx });
+    await semerSnapshots(
+      [
+        { recordedAt: T(10), source: "toyota_na", metricType: "mystere", signalCode: "x", locationType: "last_parked", valueJson: { lat: 46.9, lng: -71.3 } },
+      ],
+      fx.client(),
+    );
+    const points = await historiquePositions({ client: fx.client() });
     expect(points).toHaveLength(1);
     expect(points[0]!.lng).toBe(-71.3);
   });
 
   it("ÉCARTE les lignes dont les coordonnées sont illisibles, sans planter", async () => {
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: T(10), source: "smartcar", metricType: "location", signalCode: "l", valueJson: { latitude: 46.8 } },
-      { recordedAt: T(11), source: "smartcar", metricType: "location", signalCode: "l", valueJson: { erreur: "indisponible" } },
-      { recordedAt: T(12), source: "smartcar", metricType: "location", signalCode: "l", valueJson: { latitude: 46.8, longitude: -71.2 } },
-    ]);
-    const points = await historiquePositions({ dbx });
+    await semerSnapshots(
+      [
+        { recordedAt: T(10), source: "smartcar", metricType: "location", signalCode: "l", valueJson: { latitude: 46.8 } },
+        { recordedAt: T(11), source: "smartcar", metricType: "location", signalCode: "l", valueJson: { erreur: "indisponible" } },
+        { recordedAt: T(12), source: "smartcar", metricType: "location", signalCode: "l", valueJson: { latitude: 46.8, longitude: -71.2 } },
+      ],
+      fx.client(),
+    );
+    const points = await historiquePositions({ client: fx.client() });
     expect(points).toHaveLength(1);
   });
 
   it("la LIMITE garde le côté RÉCENT — un trajet ne se fige jamais sur le passé", async () => {
-    await dbTest.insert(vehicleSnapshots).values(
+    await semerSnapshots(
       [10, 11, 12, 13].map((h) => ({
         recordedAt: T(h),
         source: "smartcar" as const,
@@ -230,8 +231,9 @@ describe("historiquePositions", () => {
         signalCode: "l",
         valueJson: { latitude: 46 + h / 100, longitude: -71.2 },
       })),
+      fx.client(),
     );
-    const points = await historiquePositions({ limite: 2, dbx });
+    const points = await historiquePositions({ limite: 2, client: fx.client() });
     expect(points.map((p) => p.lat)).toEqual([46.12, 46.13]);
   });
 });

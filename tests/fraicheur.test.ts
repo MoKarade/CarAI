@@ -9,8 +9,8 @@ import {
   FRAICHEUR_ATTENTION_MINUTES,
   FRAICHEUR_DANGER_MINUTES,
   tonFraicheur,
-} from "@/lib/vehicle/state";
-import { SEUIL_SILENCE_HEURES } from "@/lib/hubSummary";
+} from "@/lib/vehicle/statePure";
+import { SEUIL_MUET_MINUTES } from "@/lib/smartcar/webhookEtat";
 
 describe("tonFraicheur", () => {
   it("dans le rythme normal du véhicule (30–60 min) : ok", () => {
@@ -28,9 +28,7 @@ describe("tonFraicheur", () => {
     expect(tonFraicheur(null)).toBe("danger");
   });
 
-  it("le seuil de danger raconte la MÊME histoire que l'alerte de silence du summary", () => {
-    // Deux seuils qui divergent = un badge vert pendant que le hub alerte (ou l'inverse).
-    // Verrouillé ici, par import des deux constantes — sans dépendance entre les modules.
-    expect(FRAICHEUR_DANGER_MINUTES).toBe(SEUIL_SILENCE_HEURES * 60);
+  it("le seuil de danger raconte la MÊME histoire que le seuil de webhook muet", () => {
+    expect(FRAICHEUR_DANGER_MINUTES).toBe(SEUIL_MUET_MINUTES);
   });
 });

@@ -16,8 +16,8 @@
 // véhicule. Le seul moyen d'élucider « j'ai verrouillé et la voiture était ouverte » est
 // d'avoir gardé la réponse brute et l'heure exacte.
 
-import { db } from "@/lib/db";
-import { vehicleCommandsLog, type CommandStatus } from "@/lib/db/schema";
+import { insertCommandLog, getCarAiClient, type FirestoreDocClient } from "@/lib/db/firestoreAdapter";
+import type { CommandStatus } from "@/lib/db/types";
 import { appelSmartcar, type ContexteSmartcar } from "./client";
 import { ErreurSmartcar } from "./auth";
 import { messageLisible } from "./errors";
@@ -33,7 +33,7 @@ export interface ResultatCommande {
   statut: CommandStatus;
   message: string;
   /** Identifiant de l'entrée de journal — la traçabilité exigée par le Doc 4 §5. */
-  journalId: number | null;
+  journalId: string | null;
   raw: unknown;
 }
 
@@ -194,25 +194,23 @@ async function journaliser(entree: {
   message?: string;
   rawResponse?: unknown;
   completedAt?: Date | null;
-}): Promise<number | null> {
+  client?: FirestoreDocClient;
+}): Promise<string | null> {
   try {
-    const lignes = await db
-      .insert(vehicleCommandsLog)
-      .values({
+    return await insertCommandLog(
+      {
         commandType: entree.commandType,
         source: "smartcar",
         status: entree.status,
         issuedBy: entree.issuedBy,
-        params: (entree.params ?? null) as object | null,
+        params: entree.params ?? null,
         message: entree.message ?? null,
-        rawResponse: (entree.rawResponse ?? null) as object | null,
+        rawResponse: entree.rawResponse ?? null,
         completedAt: entree.completedAt ?? new Date(),
-      })
-      .returning({ id: vehicleCommandsLog.id });
-    return lignes[0]?.id ?? null;
+      },
+      entree.client ?? getCarAiClient(),
+    );
   } catch (err) {
-    // Le journal ne doit jamais empêcher une commande d'aboutir : Marc a demandé à
-    // verrouiller sa voiture, pas à écrire une ligne de base. L'échec est signalé.
     console.error("[commandes] journalisation impossible", err);
     return null;
   }

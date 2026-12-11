@@ -1,8 +1,6 @@
 // tests/analyse.test.ts — l'état vivant des signaux et les courbes, sur le VRAI schéma.
 
-import { beforeEach, describe, expect, it } from "vitest";
-import { sql } from "drizzle-orm";
-import { vehicleSnapshots } from "@/lib/db/schema";
+import { describe, expect, it } from "vitest";
 import {
   aplatirJson,
   classerSignal,
@@ -29,22 +27,24 @@ import {
 } from "@/lib/vehicle/analyse";
 import { resumerStatutsSignaux } from "@/lib/smartcar/signals";
 import { calculerEtatBail } from "@/lib/vehicle/lease";
-import { baseDeTest } from "./aides/basePGlite";
+import { baseFirestoreTest, semerSnapshots } from "./aides/baseFirestore";
 
-const dbTest = baseDeTest([vehicleSnapshots]).base;
-const dbx = dbTest as unknown as Parameters<typeof etatDesSignaux>[0];
+const fx = baseFirestoreTest();
 
 const T = (h: number) => new Date(Date.UTC(2026, 7, 6, h, 0, 0));
 
 describe("etatDesSignaux — le DERNIER statut fait foi", () => {
   it("un signal passé d'ERROR à SUCCESS est classé sur sa ligne la plus récente", async () => {
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: T(10), source: "smartcar", metricType: "battery_soc", signalCode: "tractionbattery-stateofcharge", signalStatus: "ERROR", valueNumeric: null },
-      { recordedAt: T(12), source: "smartcar", metricType: "battery_soc", signalCode: "tractionbattery-stateofcharge", signalStatus: "SUCCESS", valueNumeric: 75 },
-      { recordedAt: T(12), source: "smartcar", metricType: "sunroof_status", signalCode: "closure-sunroof", signalStatus: "ERROR", valueNumeric: null },
-    ]);
+    await semerSnapshots(
+      [
+        { recordedAt: T(10), source: "smartcar", metricType: "battery_soc", signalCode: "tractionbattery-stateofcharge", signalStatus: "ERROR", valueNumeric: null },
+        { recordedAt: T(12), source: "smartcar", metricType: "battery_soc", signalCode: "tractionbattery-stateofcharge", signalStatus: "SUCCESS", valueNumeric: 75 },
+        { recordedAt: T(12), source: "smartcar", metricType: "sunroof_status", signalCode: "closure-sunroof", signalStatus: "ERROR", valueNumeric: null },
+      ],
+      fx.client(),
+    );
 
-    const etats = await etatDesSignaux(dbx);
+    const etats = await etatDesSignaux(fx.client());
     const soc = etats.find((e) => e.signalCode === "tractionbattery-stateofcharge")!;
     expect(soc.dernierStatut).toBe("SUCCESS");
     expect(soc.porteValeur).toBe(true);
@@ -104,12 +104,14 @@ describe("etatDesSignaux — le DERNIER statut fait foi", () => {
   });
 
   it("deux SOURCES portant le même code sont deux états distincts", async () => {
-    await dbTest.execute(sql`DELETE FROM vehicle_snapshots`);
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: T(10), source: "smartcar", metricType: "battery_soc", signalCode: "code-partage", signalStatus: "SUCCESS", valueNumeric: 75 },
-      { recordedAt: T(12), source: "toyota_na", metricType: "battery_soc", signalCode: "code-partage", signalStatus: "ERROR", valueNumeric: null },
-    ]);
-    const etats = await etatDesSignaux(dbx);
+    await semerSnapshots(
+      [
+        { recordedAt: T(10), source: "smartcar", metricType: "battery_soc", signalCode: "code-partage", signalStatus: "SUCCESS", valueNumeric: 75 },
+        { recordedAt: T(12), source: "toyota_na", metricType: "battery_soc", signalCode: "code-partage", signalStatus: "ERROR", valueNumeric: null },
+      ],
+      fx.client(),
+    );
+    const etats = await etatDesSignaux(fx.client());
     const parSource = etats.filter((e) => e.signalCode === "code-partage");
     // Sans la source dans le DISTINCT, l'état toyota (plus récent) aurait MASQUÉ le
     // smartcar fonctionnel.
@@ -119,90 +121,73 @@ describe("etatDesSignaux — le DERNIER statut fait foi", () => {
 
 describe("serieNumerique — du plus ancien au plus récent, avec son unité", () => {
   it("ordonne, filtre depuis, ignore les lignes sans valeur numérique", async () => {
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: T(10), source: "smartcar", metricType: "battery_soc", valueNumeric: 70, unit: "percent" },
-      { recordedAt: T(11), source: "smartcar", metricType: "battery_soc", valueNumeric: null, valueText: "?" },
-      { recordedAt: T(12), source: "smartcar", metricType: "battery_soc", valueNumeric: 74, unit: "percent" },
-      { recordedAt: T(13), source: "smartcar", metricType: "odometer", valueNumeric: 2800 },
-    ]);
+    await semerSnapshots(
+      [
+        { recordedAt: T(10), source: "smartcar", metricType: "battery_soc", valueNumeric: 70, unit: "percent" },
+        { recordedAt: T(11), source: "smartcar", metricType: "battery_soc", valueNumeric: null, valueText: "?" },
+        { recordedAt: T(12), source: "smartcar", metricType: "battery_soc", valueNumeric: 74, unit: "percent" },
+        { recordedAt: T(13), source: "smartcar", metricType: "odometer", valueNumeric: 2800 },
+      ],
+      fx.client(),
+    );
 
-    const { points, unite } = await serieNumerique("battery_soc", { dbx });
+    const { points, unite } = await serieNumerique("battery_soc", { client: fx.client() });
     expect(points.map((p) => p.valeur)).toEqual([70, 74]);
     expect(unite).toBe("percent");
 
-    const fenetre = await serieNumerique("battery_soc", { depuis: T(11), dbx });
+    const fenetre = await serieNumerique("battery_soc", { depuis: T(11), client: fx.client() });
     expect(fenetre.points.map((p) => p.valeur)).toEqual([74]);
   });
 
   it("la LIMITE garde le côté RÉCENT — une courbe ne se fige jamais sur le passé", async () => {
-    // `LIMIT` en ordre croissant aurait gardé les plus VIEUX points : la courbe se
-    // serait figée en silence dès qu'une série dépasse la borne (finding HIGH de la
-    // revue du 06/08 — la leçon DriveAI des bornes de tête, sous un autre visage).
-    await dbTest.insert(vehicleSnapshots).values(
+    await semerSnapshots(
       [10, 11, 12, 13, 14].map((h) => ({
         recordedAt: T(h),
         source: "smartcar" as const,
         metricType: "battery_soc",
         valueNumeric: h,
       })),
+      fx.client(),
     );
 
-    const { points } = await serieNumerique("battery_soc", { limite: 3, dbx });
-    // Les 3 plus RÉCENTS, remis en ordre chronologique.
+    const { points } = await serieNumerique("battery_soc", { limite: 3, client: fx.client() });
     expect(points.map((p) => p.valeur)).toEqual([12, 13, 14]);
   });
 
-  // ══ LA TRONCATURE SE DIT ═══════════════════════════════════════════════════════════
-  //
-  // ⚠️ POURQUOI C'EST CRITIQUE ICI. La fenêtre est ancrée du côté RÉCENT : quand la borne
-  // mord, ce sont les relevés les plus VIEUX qui manquent. Un cumul « depuis le début »
-  // bâti là-dessus sous-compte donc en silence, et rien dans le résultat ne permet de le
-  // voir. Marc, 14/09 : « je veux que ça fasse tout l'historique » — un total amputé qui
-  // se présente comme complet serait exactement le contraire de ce qu'il a demandé.
   it("DIT quand la borne a mordu", async () => {
-    await dbTest.insert(vehicleSnapshots).values(
+    await semerSnapshots(
       [10, 11, 12, 13, 14].map((h) => ({
         recordedAt: T(h),
         source: "smartcar" as const,
         metricType: "battery_soc",
         valueNumeric: h,
       })),
+      fx.client(),
     );
 
-    const tronquee = await serieNumerique("battery_soc", { limite: 3, dbx });
+    const tronquee = await serieNumerique("battery_soc", { limite: 3, client: fx.client() });
     expect(tronquee.tronquee, "3 lues sur 5 : la borne a mordu").toBe(true);
 
-    const juste = await serieNumerique("battery_soc", { limite: 5, dbx });
+    const juste = await serieNumerique("battery_soc", { limite: 5, client: fx.client() });
     expect(juste.tronquee, "5 lues sur 5 : rien ne manque").toBe(false);
 
-    const large = await serieNumerique("battery_soc", { limite: 500, dbx });
+    const large = await serieNumerique("battery_soc", { limite: 500, client: fx.client() });
     expect(large.tronquee).toBe(false);
     expect(large.points).toHaveLength(5);
   });
 
   it("la troncature se compte sur les lignes LUES, pas sur les points rendus", async () => {
-    // ⚠️ Le piège exact : `filtrerPlausible` écarte des points APRÈS la lecture — sur
-    // `odometer`, où un compteur qui RECULE est impossible. Compter les points rendus
-    // dirait « pas de troncature » sur une lecture pourtant bornée, dès qu'une seule
-    // valeur aberrante est écartée.
-    //
-    // ⚠️ Mon premier jet montait ce cas sur `battery_soc` avec une valeur de 150 % :
-    // `filtrerPlausible` ne filtre QUE l'odomètre, donc rien n'était écarté et le test
-    // mesurait un mécanisme qui n'existe pas. Vérifié dans le code plutôt que supposé.
-    // ⚠️ ET LE RECUL DOIT TOMBER DANS LA FENÊTRE LUE. Mon deuxième jet le plaçait en T(11)
-    // avec une borne de 3 : la fenêtre gardait T(11)-T(13), donc le recul devenait le
-    // PREMIER point de la série et plus rien ne reculait par rapport à lui — zéro point
-    // écarté, test vert sur un mécanisme jamais exercé. Une fixture qui n'atteint pas le
-    // chemin testé ne mesure rien.
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: T(10), source: "smartcar" as const, metricType: "odometer", valueNumeric: 990 },
-      { recordedAt: T(11), source: "smartcar" as const, metricType: "odometer", valueNumeric: 1000 },
-      // Un recul : impossible pour un odomètre, donc écarté après la lecture.
-      { recordedAt: T(12), source: "smartcar" as const, metricType: "odometer", valueNumeric: 400 },
-      { recordedAt: T(13), source: "smartcar" as const, metricType: "odometer", valueNumeric: 1010 },
-    ]);
+    await semerSnapshots(
+      [
+        { recordedAt: T(10), source: "smartcar" as const, metricType: "odometer", valueNumeric: 990 },
+        { recordedAt: T(11), source: "smartcar" as const, metricType: "odometer", valueNumeric: 1000 },
+        { recordedAt: T(12), source: "smartcar" as const, metricType: "odometer", valueNumeric: 400 },
+        { recordedAt: T(13), source: "smartcar" as const, metricType: "odometer", valueNumeric: 1010 },
+      ],
+      fx.client(),
+    );
 
-    const r = await serieNumerique("odometer", { limite: 3, dbx });
+    const r = await serieNumerique("odometer", { limite: 3, client: fx.client() });
     expect(r.points.length, "un point a été écarté comme implausible").toBeLessThan(3);
     expect(r.tronquee, "quatre lignes en base pour une borne de trois : la borne a mordu").toBe(
       true,
@@ -210,59 +195,51 @@ describe("serieNumerique — du plus ancien au plus récent, avec son unité", (
   });
 
   it("une série vide n'est jamais annoncée tronquée", async () => {
-    const r = await serieNumerique("battery_soc", { dbx });
+    const r = await serieNumerique("battery_soc", { client: fx.client() });
     expect(r.points).toEqual([]);
     expect(r.tronquee).toBe(false);
   });
 
   it("le refus de `location` rend la forme COMPLÈTE", async () => {
-    // Sinon le champ manquerait sur ce chemin, et un consommateur lirait `undefined` —
-    // qui est faux au sens de `tronquee` sans jamais avoir été décidé.
-    const r = await serieNumerique("location", { dbx });
+    const r = await serieNumerique("location", { client: fx.client() });
     expect(r).toEqual({ points: [], unite: null, tronquee: false });
   });
 
   it("la borne de l'historique complet est DÉRIVÉE, et couvre le bail", () => {
-    // ⚠️ Elle n'est pas un chiffre rond choisi au jugé : à 24-48 relevés par jour
-    // (Smartcar rafraîchit aux 30-60 min), elle doit couvrir plusieurs ANNÉES — sinon un
-    // cumul « depuis le début » se met à mentir au milieu du bail, en silence.
     const PAR_JOUR_MAX = 48;
     const anneesCouvertes = LIMITE_HISTORIQUE_COMPLET / PAR_JOUR_MAX / 365;
     expect(anneesCouvertes, `${anneesCouvertes.toFixed(1)} an(s) couverts au pire débit`).toBeGreaterThan(2);
-    // Et elle existe : une requête sans borne du tout sur une table qui grandit pour
-    // toujours serait une bombe à retardement.
     expect(Number.isFinite(LIMITE_HISTORIQUE_COMPLET)).toBe(true);
   });
 
-  // L'onglet Données trace la métrique FILTRÉE au-dessus du tableau qui la liste. Si la
-  // courbe ignorait le filtre de source, l'écran porterait deux vérités : une courbe
-  // « toutes sources » au-dessus de lignes d'une seule source, sans rien pour le dire.
   it("respecte le filtre de SOURCE — la courbe couvre la même sélection que le tableau", async () => {
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: T(10), source: "smartcar", metricType: "battery_soc", valueNumeric: 70, unit: "percent" },
-      { recordedAt: T(11), source: "toyota_na", metricType: "battery_soc", valueNumeric: 99, unit: "percent" },
-      { recordedAt: T(12), source: "smartcar", metricType: "battery_soc", valueNumeric: 74, unit: "percent" },
-    ]);
+    await semerSnapshots(
+      [
+        { recordedAt: T(10), source: "smartcar", metricType: "battery_soc", valueNumeric: 70, unit: "percent" },
+        { recordedAt: T(11), source: "toyota_na", metricType: "battery_soc", valueNumeric: 99, unit: "percent" },
+        { recordedAt: T(12), source: "smartcar", metricType: "battery_soc", valueNumeric: 74, unit: "percent" },
+      ],
+      fx.client(),
+    );
 
-    const tout = await serieNumerique("battery_soc", { dbx });
+    const tout = await serieNumerique("battery_soc", { client: fx.client() });
     expect(tout.points.map((p) => p.valeur)).toEqual([70, 99, 74]);
 
-    const filtree = await serieNumerique("battery_soc", { source: "smartcar", dbx });
+    const filtree = await serieNumerique("battery_soc", { source: "smartcar", client: fx.client() });
     expect(filtree.points.map((p) => p.valeur)).toEqual([70, 74]);
 
-    // `null` explicite = pas de filtre, comme l'absence d'option : c'est ce que la page
-    // passe quand aucune source n'est choisie.
-    const sansFiltre = await serieNumerique("battery_soc", { source: null, dbx });
+    const sansFiltre = await serieNumerique("battery_soc", { source: null, client: fx.client() });
     expect(sansFiltre.points).toHaveLength(3);
   });
 
   it("une POSITION ne se trace pas, même appelée directement", async () => {
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: T(10), source: "smartcar", metricType: "location", valueNumeric: 46.1 },
-    ]);
-    const { points } = await serieNumerique("location", { dbx });
+    await semerSnapshots(
+      [{ recordedAt: T(10), source: "smartcar", metricType: "location", valueNumeric: 46.1 }],
+      fx.client(),
+    );
+    const { points } = await serieNumerique("location", { client: fx.client() });
     expect(points).toEqual([]);
-    const inconnue = await serieNumerique("location-approximatelocation", { dbx });
+    const inconnue = await serieNumerique("location-approximatelocation", { client: fx.client() });
     expect(inconnue.points).toEqual([]);
   });
 });
@@ -485,19 +462,18 @@ describe("traceSvg — la grille porte ses valeurs", () => {
 // tests verrouillent les deux propriétés qui font tenir ce choix : la forme se déduit des
 // données, et une POSITION ne peut pas entrer à l'écran par cette porte neuve.
 describe("metriquesDisponibles", () => {
-  beforeEach(async () => {
-    await dbTest.execute(sql`DELETE FROM vehicle_snapshots`);
-  });
-
   it("classe chaque métrique par la FORME de ses valeurs", async () => {
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: T(1), source: "smartcar", metricType: "battery_soc", signalCode: "soc", valueNumeric: 60 },
-      { recordedAt: T(2), source: "smartcar", metricType: "battery_soc", signalCode: "soc", valueNumeric: 62 },
-      { recordedAt: T(1), source: "smartcar", metricType: "locked", signalCode: "lock", valueText: "true" },
-      { recordedAt: T(1), source: "smartcar", metricType: "doors", signalCode: "doors", valueJson: { avant: { isOpen: false } } },
-    ]);
+    await semerSnapshots(
+      [
+        { recordedAt: T(1), source: "smartcar", metricType: "battery_soc", signalCode: "soc", valueNumeric: 60 },
+        { recordedAt: T(2), source: "smartcar", metricType: "battery_soc", signalCode: "soc", valueNumeric: 62 },
+        { recordedAt: T(1), source: "smartcar", metricType: "locked", signalCode: "lock", valueText: "true" },
+        { recordedAt: T(1), source: "smartcar", metricType: "doors", signalCode: "doors", valueJson: { avant: { isOpen: false } } },
+      ],
+      fx.client(),
+    );
 
-    const inventaire = await metriquesDisponibles({ dbx });
+    const inventaire = await metriquesDisponibles({ client: fx.client() });
     const parType = new Map(inventaire.map((m) => [m.metricType, m]));
 
     expect(parType.get("battery_soc")!.forme).toBe("numerique");
@@ -507,43 +483,39 @@ describe("metriquesDisponibles", () => {
   });
 
   it("n'expose JAMAIS une métrique de position, même inconnue", async () => {
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: T(1), source: "smartcar", metricType: "location", signalCode: "loc", valueJson: { lat: 46.8, lng: -71.2 } },
-      { recordedAt: T(1), source: "smartcar", metricType: "location_precise", signalCode: "loc2", valueJson: { lat: 46.8 } },
-      { recordedAt: T(1), source: "smartcar", metricType: "gps_position", signalCode: "loc3", valueJson: { lat: 46.8 } },
-    ]);
+    await semerSnapshots(
+      [
+        { recordedAt: T(1), source: "smartcar", metricType: "location", signalCode: "loc", valueJson: { lat: 46.8, lng: -71.2 } },
+        { recordedAt: T(1), source: "smartcar", metricType: "location_precise", signalCode: "loc2", valueJson: { lat: 46.8 } },
+        { recordedAt: T(1), source: "smartcar", metricType: "gps_position", signalCode: "loc3", valueJson: { lat: 46.8 } },
+      ],
+      fx.client(),
+    );
 
-    expect(await metriquesDisponibles({ dbx })).toEqual([]);
-    // Le garde est PUR et testable seul : c'est lui qu'on relit quand un code nouveau arrive.
+    expect(await metriquesDisponibles({ client: fx.client() })).toEqual([]);
     expect(estMetriquePosition("location-preciselocation")).toBe(true);
     expect(estMetriquePosition("gps_position")).toBe(true);
     expect(estMetriquePosition("battery_soc")).toBe(false);
   });
 
-  // La page passe TOUJOURS une période (le sélecteur), et `null` seulement pour « tout
-  // l'historique ». Les autres tests n'exerçaient que le cas `null` : le chemin par
-  // DÉFAUT de l'écran serait resté sans garde.
   it("filtre sur la période, et une métrique hors fenêtre disparaît de l'inventaire", async () => {
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: T(1), source: "smartcar", metricType: "battery_soc", signalCode: "a", valueNumeric: 10 },
-      { recordedAt: T(9), source: "smartcar", metricType: "battery_soc", signalCode: "a", valueNumeric: 20 },
-      { recordedAt: T(1), source: "smartcar", metricType: "hors_fenetre", signalCode: "b", valueNumeric: 1 },
-    ]);
+    await semerSnapshots(
+      [
+        { recordedAt: T(1), source: "smartcar", metricType: "battery_soc", signalCode: "a", valueNumeric: 10 },
+        { recordedAt: T(9), source: "smartcar", metricType: "battery_soc", signalCode: "a", valueNumeric: 20 },
+        { recordedAt: T(1), source: "smartcar", metricType: "hors_fenetre", signalCode: "b", valueNumeric: 1 },
+      ],
+      fx.client(),
+    );
 
-    const tout = await metriquesDisponibles({ dbx });
+    const tout = await metriquesDisponibles({ client: fx.client() });
     expect(tout.map((m) => m.metricType).sort()).toEqual(["battery_soc", "hors_fenetre"]);
 
-    const recent = await metriquesDisponibles({ depuis: T(5), dbx });
+    const recent = await metriquesDisponibles({ depuis: T(5), client: fx.client() });
     expect(recent.map((m) => m.metricType)).toEqual(["battery_soc"]);
-    // Les COMPTES suivent la fenêtre : un « 2 mesures » affiché sous une période d'une
-    // heure serait un chiffre qui ne correspond à rien de ce qu'on montre.
     expect(recent[0]!.nbTotal).toBe(1);
   });
 
-  // ⚠️ Ce test encodait la règle « du numérique ⇒ une courbe », corrigée le 12/08 : elle
-  // classait les BOOLÉENS comme des séries numériques (ils remplissent les deux colonnes)
-  // et l'écran les traçait en créneaux 0/1. Reformulé vers la sémantique juste — c'est la
-  // PROPORTION qui tranche, pas la simple présence.
   it("classe par la proportion : majorité de texte ⇒ état, texte absent ⇒ courbe", () => {
     expect(formeDeMetrique({ nbNumerique: 1, nbTexte: 40, nbJson: 0 })).toBe("etat");
     expect(formeDeMetrique({ nbNumerique: 40, nbTexte: 0, nbJson: 0 })).toBe("numerique");
@@ -554,24 +526,22 @@ describe("metriquesDisponibles", () => {
 });
 
 describe("serieEtat — la frise ne garde que les CHANGEMENTS", () => {
-  beforeEach(async () => {
-    await dbTest.execute(sql`DELETE FROM vehicle_snapshots`);
-  });
-
   it("replie les répétitions et date chaque bascule à son PREMIER instant", async () => {
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: T(1), source: "smartcar", metricType: "locked", signalCode: "l", valueText: "true" },
-      { recordedAt: T(2), source: "smartcar", metricType: "locked", signalCode: "l", valueText: "true" },
-      { recordedAt: T(3), source: "smartcar", metricType: "locked", signalCode: "l", valueText: "false" },
-      { recordedAt: T(4), source: "smartcar", metricType: "locked", signalCode: "l", valueText: "false" },
-      { recordedAt: T(5), source: "smartcar", metricType: "locked", signalCode: "l", valueText: "true" },
-    ]);
+    await semerSnapshots(
+      [
+        { recordedAt: T(1), source: "smartcar", metricType: "locked", signalCode: "l", valueText: "true" },
+        { recordedAt: T(2), source: "smartcar", metricType: "locked", signalCode: "l", valueText: "true" },
+        { recordedAt: T(3), source: "smartcar", metricType: "locked", signalCode: "l", valueText: "false" },
+        { recordedAt: T(4), source: "smartcar", metricType: "locked", signalCode: "l", valueText: "false" },
+        { recordedAt: T(5), source: "smartcar", metricType: "locked", signalCode: "l", valueText: "true" },
+      ],
+      fx.client(),
+    );
 
-    const { changements, nbReleves } = await serieEtat("locked", { dbx });
+    const { changements, nbReleves } = await serieEtat("locked", { client: fx.client() });
 
     expect(nbReleves).toBe(5);
     expect(changements.map((c) => c.valeur)).toEqual(["true", "false", "true"]);
-    // T(3) et non T(4) : la bascule a eu lieu au premier relevé du palier.
     expect(changements[1]!.t.toISOString()).toBe(T(3).toISOString());
   });
 });
@@ -614,23 +584,22 @@ describe("decimalesPour", () => {
 });
 
 describe("dernierEtatStructure", () => {
-  beforeEach(async () => {
-    await dbTest.execute(sql`DELETE FROM vehicle_snapshots`);
-  });
-
   it("rend le DERNIER relevé, déplié", async () => {
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: T(1), source: "smartcar", metricType: "doors", signalCode: "d", valueJson: { avant: "ouvert" } },
-      { recordedAt: T(9), source: "smartcar", metricType: "doors", signalCode: "d", valueJson: { avant: "ferme" } },
-    ]);
+    await semerSnapshots(
+      [
+        { recordedAt: T(1), source: "smartcar", metricType: "doors", signalCode: "d", valueJson: { avant: "ouvert" } },
+        { recordedAt: T(9), source: "smartcar", metricType: "doors", signalCode: "d", valueJson: { avant: "ferme" } },
+      ],
+      fx.client(),
+    );
 
-    const etat = await dernierEtatStructure("doors", { dbx });
+    const etat = await dernierEtatStructure("doors", { client: fx.client() });
     expect(etat!.feuilles).toEqual([{ chemin: "avant", valeur: "ferme", nombre: null }]);
     expect(etat!.mesureLe.toISOString()).toBe(T(9).toISOString());
   });
 
   it("rend null quand la métrique n'a aucune structure — jamais un cadre vide", async () => {
-    expect(await dernierEtatStructure("doors", { dbx })).toBeNull();
+    expect(await dernierEtatStructure("doors", { client: fx.client() })).toBeNull();
   });
 });
 

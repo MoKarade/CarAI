@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { estimeLibelle } from "../lib/vehicle/montants";
 import { regleCss, sansCommentairesCss } from "./aides/css";
 
-const css = sansCommentairesCss(readFileSync("app/globals.css", "utf8"));
+const css = sansCommentairesCss(readFileSync("src/styles/app.css", "utf8"));
 /** Le source privé de ses commentaires — les nôtres CITENT le motif interdit. */
 const sansCommentaires = (src: string): string =>
   src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
@@ -61,7 +61,7 @@ describe("qui porte la valeur de la tuile", () => {
 describe("l'irritant ne peut pas revenir", () => {
   it("aucun écran ne recolle deux montants dans une valeur de tuile", () => {
     // Le motif exact de la forme retirée : `dollars(x)` suivi d'un « + » puis d'un `~`.
-    for (const fichier of ["app/page.tsx", "app/activite/page.tsx"]) {
+    for (const fichier of ["src/pages/AccueilPage.tsx", "src/pages/ActivitePage.tsx"]) {
       const src = sansCommentaires(readFileSync(fichier, "utf8"));
       expect(src, `${fichier} recolle un montant estimé à un montant mesuré`).not.toMatch(
         /\$\{.*dollars\(.*\).*\}.*\+.*~/,
@@ -72,10 +72,10 @@ describe("l'irritant ne peut pas revenir", () => {
   it("le formateur de montants ne vit plus qu'à UN endroit", () => {
     // Il était défini dans les deux écrans, mot pour mot. Une règle tenue à deux endroits
     // est une règle et demie : le jour où l'un passe à trois décimales, l'autre non.
-    for (const fichier of ["app/page.tsx", "app/activite/page.tsx"]) {
+    for (const fichier of ["src/pages/AccueilPage.tsx", "src/pages/ActivitePage.tsx"]) {
       const src = sansCommentaires(readFileSync(fichier, "utf8"));
       expect(src, `${fichier} redéfinit \`dollars\``).not.toMatch(/const dollars\s*=/);
-      expect(src).toContain('from "@/app/ui/Montant"');
+      expect(src).toContain('from "@/src/components/ui/Montant"');
     }
   });
 });

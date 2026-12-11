@@ -29,7 +29,7 @@ import {
 } from "./aides/controles";
 import { fichiersTsx } from "./aides/fichiers";
 
-const css = sansCommentairesCss(readFileSync("app/globals.css", "utf8"));
+const css = sansCommentairesCss(readFileSync("src/styles/app.css", "utf8"));
 const grandEcran = horsMediaQueries(css);
 // ⚠️ `blocTelephone` plutôt que `css.slice(indexOf(…))` — la ligne 81 de ce fichier
 // disait déjà que la tranche était « une approximation », et le 18/09/2026 elle a cessé
@@ -37,7 +37,7 @@ const grandEcran = horsMediaQueries(css);
 // téléphone de 2 600 lignes, et la tranche s'est mise à contenir le CSS de base. Un
 // lecteur exact existait à côté ; il est maintenant employé partout dans ce fichier.
 const mobile = blocTelephone(css);
-const page = readFileSync("app/reglages/page.tsx", "utf8");
+const page = readFileSync("src/pages/ReglagesPage.tsx", "utf8");
 
 /** Le bloc de déclarations qui suit un sélecteur, dans la portée donnée. PURE. */
 function regle(source: string, selecteur: string): string {
@@ -54,7 +54,7 @@ describe("les lectures ne sont pas vides", () => {
     expect(grandEcran.length).toBeGreaterThan(20_000);
     expect(mobile.length).toBeGreaterThan(2_000);
     expect(css.length).toBeGreaterThan(grandEcran.length);
-    expect(page).toContain("export default async function");
+    expect(page).toContain("export function ReglagesPage");
   });
 });
 
@@ -129,7 +129,7 @@ describe("la garde de FAMILLE — aucun type de contrôle oublié", () => {
 
   const parConteneur = new Map<string, Set<string>>();
   for (const classe of ["reglages", "form-lieu"]) {
-    const portees = fichiersTsx("app").flatMap((f) =>
+    const portees = fichiersTsx('src').flatMap((f) =>
       porteesDeLaClasse(sansCommentairesJsx(readFileSync(f, "utf8")), classe),
     );
     parConteneur.set(classe, controlesEmployes(portees));
@@ -137,7 +137,7 @@ describe("la garde de FAMILLE — aucun type de contrôle oublié", () => {
   // Le bouton « Enregistrer » vit dans l'enveloppe client `FormulaireReglages` (carte 1 du
   // 15/10), hors de la portée lue dans la page : on le compte ici, sinon la garde
   // « bouton » de `.reglages` ne vérifierait plus rien.
-  expect(readFileSync("app/reglages/FormulaireReglages.tsx", "utf8")).toContain(
+  expect(readFileSync("src/components/panels/FormulaireReglages.tsx", "utf8")).toContain(
     '<button type="submit"',
   );
   parConteneur.get("reglages")!.add("button");
@@ -148,7 +148,7 @@ describe("la garde de FAMILLE — aucun type de contrôle oublié", () => {
     // fichier » les avalerait et exigerait un jour `.reglages a` pour un lien qui n'est
     // pas dans le formulaire. Une portée vide, elle, rendrait toute la garde muette.
     const [portee] = porteesDeLaClasse(
-      sansCommentairesJsx(readFileSync("app/reglages/page.tsx", "utf8")),
+      sansCommentairesJsx(readFileSync("src/pages/ReglagesPage.tsx", "utf8")),
       "reglages",
     );
     expect(portee, "la portée de `.reglages` est introuvable").toBeDefined();
@@ -209,7 +209,7 @@ describe("les blocs rares sont repliés", () => {
     // d'un écran entièrement replié.
     const avantPremierRepli = page.slice(0, page.indexOf('className="replie"'));
     expect(avantPremierRepli).toContain('className="reglages"');
-    expect(avantPremierRepli).toContain("<LieuxDeRecharge />");
+    expect(avantPremierRepli).toContain("<LieuxDeRecharge");
   });
 });
 

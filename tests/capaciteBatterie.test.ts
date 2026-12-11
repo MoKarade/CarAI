@@ -107,7 +107,7 @@ describe("aucun écran ne relit la capacité dans son coin", () => {
     // trois qui gagne (leçon JobAI sur les colonnes recopiées). Ce test empêche le retour
     // du `?.valueNumeric` qui rendait null partout.
     const { readFileSync } = await import("node:fs");
-    for (const f of ["app/tendances/page.tsx", "app/activite/page.tsx", "lib/mcp/outils.ts"]) {
+    for (const f of ["src/pages/TendancesPage.tsx", "src/pages/ActivitePage.tsx", "cloudrun/proxy/carai-mcp.mjs"]) {
       const src = readFileSync(f, "utf8");
       expect(src, `${f} doit utiliser capaciteBatterieKwh`).toContain("capaciteBatterieKwh(");
       expect(

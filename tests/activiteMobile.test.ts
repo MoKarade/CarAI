@@ -3,7 +3,7 @@
 //
 // Marc, refonte mobile : « trop petit à taper · ça déborde en largeur · trop d'infos d'un
 // coup · les formulaires sont pénibles ». Mesuré au banc Chromium le 14/09, sur le VRAI
-// `app/globals.css` et le balisage exact de l'écran, à 360 et 390 px :
+// `src/styles/app.css` et le balisage exact de l'écran, à 360 et 390 px :
 //   • les DEUX seules actions du fil — « Voir » et « Maps » — faisaient 26 × 16 px et
 //     36 × 16 px. Le minimum tenable au doigt est 44 px ;
 //   • les deux champs de date du sélecteur étaient à 14,1 px : sous 16 px, iOS ZOOME la
@@ -37,9 +37,9 @@ import {
 } from "./aides/css";
 import { jugerConcordance, type Reconciliation } from "@/lib/vehicle/trajets";
 
-const CSS = readFileSync("app/globals.css", "utf8");
+const CSS = readFileSync("src/styles/app.css", "utf8");
 const cssNu = sansCommentairesCss(CSS);
-const PAGE = readFileSync("app/activite/page.tsx", "utf8");
+const PAGE = readFileSync("src/pages/ActivitePage.tsx", "utf8");
 
 /** Le source privé de ses commentaires — les nôtres CITENT les motifs cherchés ici. */
 function sansCommentaires(source: string): string {
@@ -63,7 +63,7 @@ describe("les lecteurs, avant de s'en servir", () => {
 
   it("le décommenteur retire les commentaires sans manger le code", () => {
     expect(PAGE).toContain("lien-action");
-    expect(pageCode).toContain("export default async function Activite");
+    expect(pageCode).toContain("export function ActivitePage");
     expect(pageCode.trim().length).toBeGreaterThan(5000);
     expect(sansCommentaires('const u = "https://exemple.test/x"; // fin')).toContain(
       "https://exemple.test/x",
@@ -129,8 +129,8 @@ describe("le lien de secours d'un état vide est une vraie cible", () => {
 
   it("les deux liens de secours d'Activité la portent", () => {
     // Ce sont les seules actions de l'écran quand il n'y a rien à montrer.
-    expect(pageCode).toContain('<a className="lien-action" href="/activite?periode=tout">');
-    expect(pageCode).toContain('<a className="lien-action" href="/activite?periode=7j">');
+    expect(pageCode).toContain('<a className="lien-action" href="/activite?periode=tout"');
+    expect(pageCode).toContain('<a className="lien-action" href="/activite?periode=7j"');
   });
 });
 

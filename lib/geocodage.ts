@@ -17,24 +17,25 @@
 // ⚠️ Une PANNE de Google n'est JAMAIS mise en cache : l'échec rend `null` (l'écran affiche
 // les coordonnées) et le prochain affichage réessaie. Seuls les succès s'écrivent.
 
-import { db } from "@/lib/db";
-import { geocodeCache } from "@/lib/db/schema";
-import { inArray } from "drizzle-orm";
+import {
+  getCarAiClient,
+  readGeocodeCacheBatch,
+  writeGeocodeCacheEntry,
+  type FirestoreDocClient,
+} from "@/lib/db/firestoreAdapter";
 import type { Lieu } from "@/lib/config";
 import { lieuDeLaPosition } from "@/lib/vehicle/tarifsBornes";
+import { cleGeo, cleGeoDocId } from "@/lib/vehicle/positionPure";
+
+export { cleGeo, cleGeoDocId };
 
 /** Lookups Google au maximum par AFFICHAGE de page — le cache absorbe le reste. */
 export const MAX_LOOKUPS_PAGE = 20;
 
 /** `null` si la clé n'est pas configurée — l'écran garde les coordonnées, rien ne casse. */
 export function cleGeocodage(env: Record<string, string | undefined> = process.env): string | null {
-  const cle = env.GOOGLE_GEOCODING_KEY?.trim();
+  const cle = (env.GOOGLE_GEOCODING_KEY || env.GOOGLE_MAPS_SERVER_KEY)?.trim();
   return cle || null;
-}
-
-/** Clé de cache : lat,lng arrondis à 4 décimales (~11 m). PURE, testée. */
-export function cleGeo(lat: number, lng: number): string {
-  return `${lat.toFixed(4)},${lng.toFixed(4)}`;
 }
 
 /**
@@ -85,8 +86,9 @@ export async function nommerPoints(params: {
   lieux: Lieu[];
   cle: string | null;
   fetchImpl?: typeof fetch;
+  client?: FirestoreDocClient;
 }): Promise<Map<string, string>> {
-  const { points, lieux, cle, fetchImpl = fetch } = params;
+  const { points, lieux, cle, fetchImpl = fetch, client = getCarAiClient() } = params;
   const sortie = new Map<string, string>();
   if (points.length === 0) return sortie;
 
@@ -100,14 +102,19 @@ export async function nommerPoints(params: {
     else restants.push(p);
   }
 
-  // ── 2. Le cache en base.
-  const clesRestantes = [...new Set(restants.map((p) => cleGeo(p.lat, p.lng)))];
-  if (clesRestantes.length > 0) {
-    const lignes = await db
-      .select({ cle: geocodeCache.cle, libelle: geocodeCache.libelle })
-      .from(geocodeCache)
-      .where(inArray(geocodeCache.cle, clesRestantes));
-    for (const l of lignes) sortie.set(l.cle, l.libelle);
+  // ── 2. Le cache en base (`geocodeCache/{lat4_lng4}`).
+  const docKeys = [...new Set(restants.map((p) => cleGeoDocId(p.lat, p.lng)))];
+  if (docKeys.length > 0) {
+    try {
+      const enCache = await readGeocodeCacheBatch(docKeys, client);
+      for (const p of restants) {
+        const docId = cleGeoDocId(p.lat, p.lng);
+        const libelle = enCache.get(docId);
+        if (libelle) sortie.set(cleGeo(p.lat, p.lng), libelle);
+      }
+    } catch (err) {
+      console.error("[geocodage] lecture cache impossible", err);
+    }
   }
 
   // ── 3. Google, pour les manquants — borné, succès seuls en cache.
@@ -118,6 +125,7 @@ export async function nommerPoints(params: {
 
   for (const p of aDemander) {
     const k = cleGeo(p.lat, p.lng);
+    const docId = cleGeoDocId(p.lat, p.lng);
     if (sortie.has(k)) continue;
     try {
       const url =
@@ -129,13 +137,8 @@ export async function nommerPoints(params: {
       const libelle = libelleCourt(await reponse.json());
       if (!libelle) continue;
       sortie.set(k, libelle);
-      await db
-        .insert(geocodeCache)
-        .values({ cle: k, libelle })
-        .onConflictDoNothing({ target: geocodeCache.cle });
+      await writeGeocodeCacheEntry(docId, libelle, client);
     } catch (err) {
-      // Une panne réseau laisse le point sans nom — coordonnées à l'écran, retenté au
-      // prochain affichage. Dit dans les logs, jamais avalé en silence total.
       console.error("[geocodage] échec", k, err);
     }
   }

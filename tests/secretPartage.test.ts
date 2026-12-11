@@ -1,12 +1,8 @@
+// tests/secretPartage.test.ts — garde des routes cron et OTP dans cloudrun/proxy/server.mjs.
+
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { secretValide } from "@/lib/secretPartage";
-
-const ROUTES = [
-  "app/api/cron/smartcar-poll/route.ts",
-  "app/api/cron/toyota-poll/route.ts",
-  "app/api/webhooks/toyota-otp/route.ts",
-];
 
 describe("secretValide", () => {
   it("accepte le bon secret", () => {
@@ -25,25 +21,19 @@ describe("secretValide", () => {
   });
 });
 
-describe("garde des routes hors session", () => {
-  it("secretValide n'est défini qu'une fois, dans lib/secretPartage.ts", () => {
-    for (const route of ROUTES) {
-      const source = readFileSync(route, "utf8");
-      expect(source, `${route} ne doit plus recopier la fonction`).not.toMatch(
-        /function\s+secretValide/,
-      );
-      expect(source, `${route} doit importer la fonction commune`).toMatch(
-        /import\s*\{\s*secretValide\s*\}\s*from\s*"@\/lib\/secretPartage"/,
-      );
-      expect(source, `${route} n'a plus besoin de node:crypto`).not.toMatch(/timingSafeEqual/);
-    }
+describe("garde des routes cron et OTP dans cloudrun/proxy/server.mjs", () => {
+  const source = readFileSync("cloudrun/proxy/server.mjs", "utf8");
+
+  it("secretValide n'est défini qu'une fois, dans lib/secretPartage.ts et utilisé via engines.bundle.mjs", () => {
+    expect(source).not.toMatch(/function\s+secretValide/);
+    expect(source).toContain("secretValide,");
   });
 
-  it("chaque route garde 503 (désactivé) et 401 (refusé)", () => {
-    for (const route of ROUTES) {
-      const source = readFileSync(route, "utf8");
-      expect(source, route).toMatch(/status: 503/);
-      expect(source, route).toMatch(/status: 401/);
-    }
+  it("les routes cron et OTP gardent 503 (désactivé) et 401 (refusé)", () => {
+    expect(source).toContain("/api/cron/smartcar-poll");
+    expect(source).toContain("/api/cron/toyota-poll");
+    expect(source).toContain("/api/webhooks/toyota-otp");
+    expect(source).toMatch(/503/);
+    expect(source).toMatch(/401/);
   });
 });

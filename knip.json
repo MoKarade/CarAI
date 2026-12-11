@@ -1,7 +1,11 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignore": [".github/ci/**", "scripts/hooks/**", "scripts/preuve-ecran/precharge.cjs"],
-  "ignoreDependencies": [
-    "eslint-config-next"
-  ]
+  "entry": [
+    "src/main.tsx",
+    "cloudrun/proxy/server.mjs",
+    "cloudrun/proxy/build-engines.mjs",
+    "scripts/preparerModele3d.mjs"
+  ],
+  "project": ["src/**/*.{ts,tsx}", "lib/**/*.ts", "cloudrun/proxy/*.mjs"],
+  "ignore": ["cloudrun/proxy/mcp-core/**", "cloudrun/proxy/engines.bundle.mjs"]
 }

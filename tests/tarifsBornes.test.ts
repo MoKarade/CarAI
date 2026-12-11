@@ -539,7 +539,7 @@ describe("le débit arrive vraiment jusqu'au prix, dans les TROIS écrans", () =
   //
   // Un scan de source est le seul outil qui voit un appelant enfoui dans une page serveur.
 
-  const APPELANTS = ["app/page.tsx", "app/activite/page.tsx", "lib/mcp/outils.ts"];
+  const APPELANTS = ["src/pages/AccueilPage.tsx", "src/pages/ActivitePage.tsx", "cloudrun/proxy/carai-mcp.mjs"];
 
   it.each(APPELANTS)("%s passe le débit mesuré à prixSession", (fichier) => {
     const source = readFileSync(fichier, "utf8");

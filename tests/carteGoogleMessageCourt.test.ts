@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 describe("carte Google indisponible", () => {
-  const source = readFileSync("app/ui/CarteGoogleVivante.tsx", "utf8");
+  const source = readFileSync("src/components/ui/CarteGoogleVivante.tsx", "utf8");
 
   it("dit en une phrase que la carte de secours est affichée", () => {
     expect(source).toContain("Carte Google indisponible, carte de secours affichée");

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 describe("accueil en panne", () => {
-  const source = readFileSync("app/page.tsx", "utf8");
+  const source = readFileSync("src/pages/AccueilPage.tsx", "utf8");
 
   it("n'affiche plus le détail technique de la panne", () => {
     expect(source).not.toContain("<code>{detail}</code>");

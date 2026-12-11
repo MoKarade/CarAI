@@ -11,7 +11,7 @@ describe("échec de suppression", () => {
   });
 
   it("l'écran n'affiche plus err.message", () => {
-    const source = readFileSync("app/reglages/purgeSimulee.tsx", "utf8");
+    const source = readFileSync("src/components/panels/PurgeSimulee.tsx", "utf8");
     expect(source).toContain("setResultat(MESSAGE_ECHEC_SUPPRESSION)");
     expect(source).not.toContain("err.message");
   });

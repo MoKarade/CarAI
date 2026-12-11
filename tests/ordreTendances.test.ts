@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
-const source = readFileSync("app/tendances/page.tsx", "utf8");
+const source = readFileSync("src/pages/TendancesPage.tsx", "utf8");
 // Le rendu de l'écran seulement : après `<BoutonRafraichir />`, pas les composants au-dessus.
 const rendu = source.slice(source.indexOf("<BoutonRafraichir />"));
 

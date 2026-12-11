@@ -13,7 +13,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 
-const source = readFileSync("app/ui/GraphiquesLies.tsx", "utf8");
+const source = readFileSync("src/components/ui/GraphiquesLies.tsx", "utf8");
 
 describe("zoom à la molette", () => {
   it("n'utilise PAS onWheel de React — il est passif, donc inopérant", () => {
@@ -57,7 +57,7 @@ describe("zoom à la molette", () => {
 // Ce test balaie donc TOUTE l'interface, plutôt que de nommer les deux fichiers connus :
 // une troisième surface qui apparaîtrait demain tomberait dessus toute seule.
 describe("aucune surface zoomable ne capture la molette par onWheel React", () => {
-  const fichiers = readdirSync("app/ui").filter((f) => f.endsWith(".tsx"));
+  const fichiers = readdirSync("src/components/ui").filter((f) => f.endsWith(".tsx"));
 
   it("balaie bien quelque chose (le garde ne doit pas être vide)", () => {
     expect(fichiers.length).toBeGreaterThan(5);
@@ -65,13 +65,13 @@ describe("aucune surface zoomable ne capture la molette par onWheel React", () =
 
   for (const f of fichiers) {
     it(`${f} n'a pas de onWheel React`, () => {
-      expect(readFileSync(`app/ui/${f}`, "utf8")).not.toMatch(/onWheel=\{/);
+      expect(readFileSync(`src/components/ui/${f}`, "utf8")).not.toMatch(/onWheel=\{/);
     });
   }
 });
 
 describe("la carte interactive suit la même règle que les graphiques", () => {
-  const carte = readFileSync("app/ui/CarteInteractive.tsx", "utf8");
+  const carte = readFileSync("src/components/ui/CarteInteractive.tsx", "utf8");
 
   it("attache un écouteur natif NON passif et exige Ctrl/⌘", () => {
     expect(carte).toMatch(/addEventListener\("wheel",[^)]*\{\s*passive:\s*false\s*\}/);
@@ -87,7 +87,7 @@ describe("la carte interactive suit la même règle que les graphiques", () => {
   });
 
   it("la carte Google vivante exige le même geste, via le mode de Google", () => {
-    const vivante = readFileSync("app/ui/CarteGoogleVivante.tsx", "utf8");
+    const vivante = readFileSync("src/components/ui/CarteGoogleVivante.tsx", "utf8");
     expect(vivante).toMatch(/gestureHandling: "cooperative"/);
   });
 });

@@ -30,7 +30,7 @@
 
 import { ECART_PNEU_KPA } from "@/lib/vehicle/alertes";
 import type { PointOdometre } from "@/lib/vehicle/lease";
-import type { PointSerie } from "@/lib/vehicle/analyse";
+import type { PointSerie } from "@/lib/vehicle/analysePure";
 
 // ══ RÉGRESSION LINÉAIRE ══════════════════════════════════════════════════════════════
 

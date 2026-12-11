@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 describe("carte interactive des trajets", () => {
-  const source = readFileSync("app/ui/CarteInteractive.tsx", "utf8");
+  const source = readFileSync("src/components/ui/CarteInteractive.tsx", "utf8");
 
   it("n'affiche plus le niveau de zoom ni le nombre de tuiles", () => {
     expect(source).not.toContain("zoom {vue.zoom}");

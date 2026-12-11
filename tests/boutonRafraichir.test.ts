@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 describe("bouton Rafraîchir", () => {
-  const source = readFileSync("app/donnees/rafraichissement.tsx", "utf8");
+  const source = readFileSync("src/components/panels/RafraichissementAuto.tsx", "utf8");
 
   it("passe par une transition et se grise pendant la lecture", () => {
     expect(source).toContain("useTransition");

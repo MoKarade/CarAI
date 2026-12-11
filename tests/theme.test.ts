@@ -1,7 +1,7 @@
 // tests/theme.test.ts — verrou du socle visuel commun, version SOMBRE SEUL (CarAI#217).
 //
 // Repris de app-template (`tests/theme.test.ts`, tâche #39), de BatchChef et de JobAI#116 : les couleurs
-// vivent dans `app/globals.css`, en variables hexadécimales, et NULLE PART ailleurs. Ce qui change ici :
+// vivent dans `src/styles/app.css`, en variables hexadécimales, et NULLE PART ailleurs. Ce qui change ici :
 //   · sombre seul (décision de Marc, 17/08/2026) : pas de bloc `@media` clair/sombre à comparer ;
 //   · trois noms du vocabulaire commun existent DÉJÀ ici avec un autre sens (voir PRIS_AILLEURS) ;
 //   · quelques fichiers TypeScript ont une raison NOMMÉE de porter une couleur (EXCEPTIONS_TS).
@@ -20,7 +20,7 @@ import { sansCommentairesCss } from "./aides/css";
 const RACINE = process.cwd();
 
 /** PÉRIMÈTRE POSITIF : les dossiers qui produisent du balisage ou une couleur. */
-const DOSSIERS_RENDUS = ["app", "components", "lib"];
+const DOSSIERS_RENDUS = ['src', "components", "lib"];
 
 function fichiersDe(dossier: string): string[] {
   const absolu = join(RACINE, dossier);
@@ -45,7 +45,7 @@ function sansCommentaires(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
 }
 
-const CSS_BRUT = lire("app/globals.css");
+const CSS_BRUT = lire("src/styles/app.css");
 const CSS = sansCommentairesCss(CSS_BRUT);
 
 /** Corps de chaque bloc `:root { … }` (les jetons y sont à plat : aucune accolade imbriquée). */
@@ -64,8 +64,8 @@ const JETONS = Object.fromEntries(couleurs(ROOT)) as Record<string, string>;
 describe("socle visuel — aucune couleur hors des jetons", () => {
   it("voit bien les fichiers de rendu et la feuille (sinon le garde est vert à vide)", () => {
     expect(FICHIERS.length).toBeGreaterThan(20);
-    expect(FICHIERS).toContain("app/page.tsx");
-    expect(FICHIERS).toContain("app/login/page.tsx");
+    expect(FICHIERS).toContain("src/pages/AccueilPage.tsx");
+    expect(FICHIERS).toContain("src/components/AuthGate.tsx");
     expect(CSS_BRUT.length).toBeGreaterThan(100_000);
     expect(BLOCS_ROOT.length).toBeGreaterThanOrEqual(3);
   });
@@ -87,14 +87,8 @@ describe("socle visuel — aucune couleur hors des jetons", () => {
   it("aucune valeur de couleur (#hex, oklch, hsl…) dans un fichier TypeScript, sauf exception nommée", () => {
     // Chaque exception a son fichier ET sa raison. Un fichier absent de cette liste ne porte aucune couleur.
     const EXCEPTIONS_TS: Record<string, string> = {
-      "lib/hubSummary.ts":
-        "`app.color` est un champ du CONTRAT du hub (couleur d'accent du widget), pas une couleur de l'interface",
       "lib/carteVivante.ts":
         "l'API Google Maps prend des chaînes de couleur en JavaScript (tracé, marqueurs) : elle ne lit pas var(--…)",
-      "app/manifest.ts": "le manifeste est du JSON servi à l'OS : égalité avec `--fond` vérifiée plus bas",
-      "app/layout.tsx": "`viewport.themeColor` : même raison, même vérification",
-      "app/api/mcp/authorize/route.ts":
-        "page de consentement OAuth autonome : du HTML rendu SANS la feuille globale, qui porte son propre petit thème",
     };
     const motif =
       /(?<![\w&])#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?\b|(?<![\w&])#[0-9a-fA-F]{3}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\(/g;
@@ -120,9 +114,10 @@ describe("socle visuel — aucune couleur hors des jetons", () => {
   it("le manifeste et la barre système prennent la couleur de `--fond` (une seule source)", () => {
     const fond = JETONS["--fond"];
     expect(fond).toMatch(/^#[0-9a-f]{6}$/);
-    expect(lire("app/manifest.ts")).toContain(`background_color: "${fond}"`);
-    expect(lire("app/manifest.ts")).toContain(`theme_color: "${fond}"`);
-    expect(lire("app/layout.tsx")).toContain(`themeColor: "${fond}"`);
+    const man = lire("public/manifest.webmanifest");
+    expect(man).toContain(`"background_color": "${fond}"`);
+    expect(man).toContain(`"theme_color": "${fond}"`);
+    expect(lire("index.html")).toContain(`content="${fond}"`);
   });
 });
 

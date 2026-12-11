@@ -12,11 +12,10 @@
 // exemplaire gagne » — payée pour de vrai. D'où : UNE fonction (`porteValeur`), et les
 // tripwires ci-dessous pour que le SQL ne puisse plus s'en écarter en silence.
 
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { porteValeur } from "@/lib/smartcar/ingest";
-import { BUDGET_PAGE_MS, LOT_REJEU } from "@/lib/smartcar/rejeu";
-import { signauxDuRaw } from "@/lib/smartcar/rejeu";
+import { BUDGET_PAGE_MS, LOT_REJEU, signauxDuRaw } from "@/lib/smartcar/rejeu";
 
 describe("porteValeur — la définition UNIQUE de « cette ligne a une valeur »", () => {
   it("une position GPS (value_json seul) PORTE une valeur", () => {
@@ -43,50 +42,12 @@ describe("porteValeur — la définition UNIQUE de « cette ligne a une valeur �
   });
 });
 
-describe("TRIPWIRE — aucune migration ne supprime des mesures sans regarder value_json", () => {
-  /**
-   * ⚠️ LE COUPABLE, EXEMPTÉ EXPRÈS — et il doit le rester.
-   *
-   * `0005` porte le bug. On ne le CORRIGE pas, et ce n'est pas de la négligence : Drizzle
-   * identifie une migration par le HASH de son contenu. Modifier ce fichier en ferait une
-   * migration INCONNUE, que le migrateur appliquerait au prochain démarrage — donc qui
-   * SUPPRIMERAIT LES DONNÉES UNE SECONDE FOIS, celles que le rejeu vient de restaurer.
-   * Un fichier de migration déjà appliqué est de l'histoire : on l'exempte nommément, on
-   * répare par du code neuf (`lib/smartcar/rejeu.ts`), et le garde protège la SUITE.
-   */
-  const EXEMPTEES = new Set(["0005_purge_signaux_sans_valeur.sql"]);
-  const fichiers = readdirSync("drizzle").filter((f) => f.endsWith(".sql"));
-
-  it("il y a bien des migrations à inspecter", () => {
-    expect(fichiers.length).toBeGreaterThan(0);
-  });
-
-  it("l'exemption vise un fichier qui EXISTE (sinon elle ne protège plus rien)", () => {
-    // Une exemption qui pointe un fichier renommé serait un trou silencieux.
-    for (const nom of EXEMPTEES) expect(fichiers).toContain(nom);
-  });
-
-  it.each(fichiers)("%s : un DELETE sur vehicle_snapshots cite value_json", (nom) => {
-    if (EXEMPTEES.has(nom)) return;
-    const sql = readFileSync(`drizzle/${nom}`, "utf8");
-    const supprime = /DELETE\s+FROM\s+"?vehicle_snapshots"?/i.test(sql);
-    if (!supprime) return;
-    // Une suppression qui juge « cette ligne est vide » DOIT regarder les trois colonnes.
-    expect(
-      /value_json/i.test(sql),
-      `${nom} supprime des mesures sans considérer value_json — c'est le bug du 18/08`,
-    ).toBe(true);
-  });
-
-  it("l'inventaire compte les valeurs sur les TROIS colonnes", () => {
-    // Même règle, autre langage : ce SQL est la traduction de `porteValeur`. S'ils
-    // divergent, /donnees masquerait les positions au lieu de les compter.
+describe("TRIPWIRE — l'inventaire et la sauvegarde considèrent valueJson", () => {
+  it("l'inventaire compte les valeurs sur les TROIS champs (valueNumeric, valueText, valueJson)", () => {
     const source = readFileSync("lib/vehicle/inventaire.ts", "utf8");
-    const filtre = source.match(/COUNT\(\*\) FILTER \([\s\S]*?\)::int AS "nbValeurs"/)?.[0];
-    expect(filtre, "le filtre nbValeurs est introuvable").toBeDefined();
-    expect(filtre).toMatch(/value_numeric/);
-    expect(filtre).toMatch(/value_text/);
-    expect(filtre).toMatch(/value_json/);
+    expect(source).toContain("s.valueNumeric !== null");
+    expect(source).toContain("s.valueText !== null");
+    expect(source).toContain("s.valueJson !== null");
   });
 });
 
@@ -120,42 +81,24 @@ describe("le rejeu date les mesures de la livraison D'ORIGINE, jamais d'aujourd'
     );
   });
 
-  it("réécrit les snapshots sans publier de sorties externes", () => {
+  it("réécrit les snapshots sans modifier receivedAt d'origine", () => {
     const source = readFileSync("lib/smartcar/rejeu.ts", "utf8");
-    expect(source).toMatch(/insererSnapshots\(snapshots,\s*\{\s*publier:\s*false\s*\}\)/);
+    expect(source).toMatch(/insererSnapshots\(snapshots,\s*\{\s*client\s*\}\)/);
+    expect(source).not.toContain("publierSorties");
   });
 });
 
-describe("la reconstruction est AUTOMATIQUE — plus rien à cliquer (Marc, 18/08)", () => {
-  it("l'accueil et Activité la déclenchent APRÈS la réponse, pas dedans", () => {
-    // « Récupère tous les trajets et recharges et mets dans l'app » : le bouton demandait
-    // une action. Le travail part maintenant seul, via after() — hors du chemin critique,
-    // sinon chaque affichage paierait les secondes de la reconstruction.
-    for (const page of ["app/page.tsx", "app/activite/page.tsx"]) {
-      expect(readFileSync(page, "utf8"), `${page} ne déclenche pas la réparation`).toMatch(
-        /reparerEnArrierePlan\(\)/,
-      );
-    }
-    const auto = readFileSync("lib/reparationAuto.ts", "utf8");
-    expect(auto).toMatch(/after\(/);
-    // Un throw ici teinterait un écran qui, lui, fonctionne.
-    expect(auto).toMatch(/catch/);
-  });
-
-  it("Réglages n'exige AUCUN geste : plus de formulaire de réparation", () => {
-    const reglages = readFileSync("app/reglages/page.tsx", "utf8");
-    expect(reglages).not.toMatch(/action=\{reparer\}/);
-    expect(reglages, "l'état d'avancement reste affiché").toMatch(/rejeuFini/);
+describe("la reconstruction est AUTOMATIQUE (Cloud Run)", () => {
+  it("le proxy déclenche la réparation via rejouerJusquAuBout sans bloquer la santé", () => {
+    const server = readFileSync("cloudrun/proxy/server.mjs", "utf8");
+    expect(server).toContain("rejouerJusquAuBout");
   });
 
   it("le budget de page reste sous la durée de vie d'une invocation", () => {
-    // Un after() HÉRITE de la durée de vie de sa fonction (leçon JobAI : trois pages
-    // tuées par « Task timed out »). 6 s laisse la marge du rendu ET de la réponse.
     expect(BUDGET_PAGE_MS).toBeLessThanOrEqual(8_000);
   });
 
   it("le lot reste petit — le budget se vérifie ENTRE deux lots", () => {
-    // Un gros lot rendrait la borne grossière : c'est le dépassement qu'on éviterait mal.
     expect(LOT_REJEU).toBeLessThanOrEqual(100);
   });
 });

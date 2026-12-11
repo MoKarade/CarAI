@@ -1,46 +1,58 @@
-// Flat config natif : eslint-config-next 16 exporte ses configurations au format flat
-// (`eslint-config-next/core-web-vitals`, `/typescript`) — plus de FlatCompat ni de
-// @eslint/eslintrc, qui ne sait pas relire la config 16 (plantage « circular structure »,
-// vécu sur JobAI #30 et ici, Dependabot #147). Toutes les règles d'avant sont conservées, plus
-// celles du React Compiler apportées par eslint-plugin-react-hooks 7. eslint reste en 9 :
-// eslint-plugin-react, embarqué ici, plante sur eslint 10 (cf. .github/dependabot.yml).
-import nextVitals from "eslint-config-next/core-web-vitals";
-import nextTs from "eslint-config-next/typescript";
+import js from "@eslint/js";
+import tseslint from "typescript-eslint";
+import reactHooks from "eslint-plugin-react-hooks";
 
-const eslintConfig = [
-  // `next lint` ignorait ces dossiers implicitement ; l'ESLint CLI, non. Sans cette
-  // liste, `eslint .` scanne node_modules et .next et rend des milliers de faux positifs.
+const NODE_GLOBALS = {
+  process: "readonly",
+  Buffer: "readonly",
+  console: "readonly",
+  module: "readonly",
+  require: "readonly",
+  __dirname: "readonly",
+  __filename: "readonly",
+  URL: "readonly",
+  URLSearchParams: "readonly",
+  Response: "readonly",
+  Request: "readonly",
+  Headers: "readonly",
+  fetch: "readonly",
+  setTimeout: "readonly",
+  clearTimeout: "readonly",
+  setInterval: "readonly",
+  clearInterval: "readonly",
+};
+
+export default tseslint.config(
   {
     ignores: [
       "node_modules/**",
-      ".next/**",
-      "out/**",
-      "build/**",
-      "next-env.d.ts",
-      // ⚠️ Du code TIERS servi tel quel (le décodeur Draco livré avec `three`, copié depuis
-      // `node_modules` — voir `public/draco/PROVENANCE.md`). Minifié et généré : ESLint y
-      // trouve six erreurs et cent trente avertissements qu'on ne corrigera jamais, parce
-      // que la seule réponse juste est de ne PAS le modifier. Un lint qui rougit sur du code
-      // qu'on n'écrit pas est un lint qu'on cesse de lire.
+      "dist/**",
+      "coverage/**",
+      "reports/**",
       "public/**",
+      "cloudrun/proxy/engines.bundle.mjs",
+      "cloudrun/proxy/mcp-core/**",
     ],
   },
-  ...nextVitals,
-  ...nextTs,
-  // Un paramètre préfixé `_` est DÉLIBÉRÉMENT ignoré, et c'est parfois le sujet même du
-  // code : `metriquePourSignal(code, _groupe)` accepte le groupe et refuse de s'en servir
-  // (un repli par groupe faisait collider deux signaux sur la même métrique). Ses tests le
-  // passent exprès pour prouver qu'il n'a aucun effet — la signature doit donc le garder.
-  // Sans cette règle, ce cas laissait un avertissement permanent, et un lint qui avertit
-  // toujours est un lint qu'on cesse de lire.
+  js.configs.recommended,
+  ...tseslint.configs.recommended,
   {
+    plugins: {
+      "react-hooks": reactHooks,
+    },
     rules: {
+      ...reactHooks.configs.recommended.rules,
+      "no-irregular-whitespace": "off",
       "@typescript-eslint/no-unused-vars": [
         "warn",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" },
       ],
     },
   },
-];
-
-export default eslintConfig;
+  {
+    files: ["**/*.{mjs,cjs}"],
+    languageOptions: {
+      globals: NODE_GLOBALS,
+    },
+  },
+);

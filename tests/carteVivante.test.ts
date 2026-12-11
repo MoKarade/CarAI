@@ -109,7 +109,7 @@ describe("echantillonner — réduire un nuage SANS effacer une moitié de la p�
 });
 
 describe("le chargement du SDK — les pièges qui ne lèvent AUCUNE erreur", () => {
-  const source = readFileSync("app/ui/CarteGoogleVivante.tsx", "utf8");
+  const source = readFileSync("src/components/ui/CarteGoogleVivante.tsx", "utf8");
 
   it("écoute `gm_authFailure` — une clé refusée ne rejette rien", () => {
     // Le script se charge (200), la carte se construit, et l'affichage part en filigrane

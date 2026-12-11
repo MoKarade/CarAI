@@ -1,22 +1,11 @@
-node_modules/
-.next/
-out/
-build/
-coverage/
-*.tsbuildinfo
-next-env.d.ts
+node_modules
+dist
+coverage
+reports
+cloudrun/proxy/engines.bundle.mjs
 .env
 .env.local
-.env*.local
-.DS_Store
+.env.*.local
+.firebase
 *.log
-
-# Portes qualité de l'Atelier (S6) — sorties de mesure, jamais committées
-coverage/
-reports/
-.stryker-tmp/
-qualite/rapport.json
-
-# Graphe de code local (scripts/graphe.sh) : sorties de mesure, jamais committées (commentaires TODO copiés, graph.html charge unpkg)
-graphify-out/
-.graphify_root
+.DS_Store

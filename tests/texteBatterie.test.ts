@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 describe("textes de l'écran Activité", () => {
-  const source = readFileSync("app/activite/page.tsx", "utf8");
+  const source = readFileSync("src/pages/ActivitePage.tsx", "utf8");
 
   it("dit « déduite du % de batterie » partout où l'énergie est déduite", () => {
     expect(source).toContain("déduite du % de batterie</span>");

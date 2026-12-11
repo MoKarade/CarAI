@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { sansCommentairesCss } from "./aides/css";
 
-const css = sansCommentairesCss(readFileSync("app/globals.css", "utf8"));
+const css = sansCommentairesCss(readFileSync("src/styles/app.css", "utf8"));
 
 const MORTS = [
   "heros",

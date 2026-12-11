@@ -21,7 +21,7 @@
 // an, au changement d'heure — et personne ne le remarque avant des mois.
 
 import { debutDuJourLocal } from "@/lib/vehicle/bilan";
-import { PERIODES, type Periode } from "@/lib/vehicle/mesures";
+import { PERIODES, type Periode } from "@/lib/vehicle/mesuresPure";
 
 export const FUSEAU_MARC = "America/Toronto";
 

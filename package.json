@@ -1,40 +1,27 @@
 {
   "name": "carai",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Suivi complet du véhicule électrique (Toyota bZ 2026) — écosystème hub perso.",
+  "description": "Suivi complet du véhicule électrique (Toyota bZ 2026) — écosystème Hubperso unifié.",
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "build:engines": "node cloudrun/proxy/build-engines.mjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "portes": "node qualite/portes.mjs",
-    "portes:maj": "node qualite/portes.mjs --maj",
+    "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
-    "db:generate": "drizzle-kit generate",
-    "mcp:dev": "tsx mcp/stdio.ts",
-    "sentry:essai": "node scripts/sentry-essai.mjs",
-    "preuve:ecran": "node scripts/preuve-ecran/lancer.mjs",
-    "restaurer:sauvegarde": "node scripts/restaurer-sauvegarde.mjs"
+    "knip": "knip",
+    "depcruise": "depcruise src lib --config .dependency-cruiser.cjs"
   },
-  "//migrations": "Les migrations s'appliquent au DÉMARRAGE de l'app (lib/migrations.ts), PAS via un script vercel-build. Choix du Doc 1 §4.1 : CarAI a des tâches de fond (webhooks Smartcar, poll Toyota) qui doivent pouvoir réparer le schéma sans redéploiement. Exigence de Marc : ne JAMAIS avoir à lancer une commande sur son PC. `db:generate` produit le SQL au moment du développement ; personne ne l'applique à la main.",
-  "//hub-contract": "Épinglé sur le TAG v1.6.0 (28/10/2026, ajout optionnel du catalogue d'actions de l'assistant, hub-contract#78 : validateSummary inchangé). Depuis v1.5.0 (16/10/2026) le contrat est en zod 4 (hub-contract#56) : un seul zod 4 dans l'arbre, plus de copie zod 3. Sous-chemin /session (verifierSession, plan auth-asym-hubperso) depuis v1.4.0 ; le contrat /endpoint et /hub/summary n'a pas bougé. Ne JAMAIS redescendre sous v1.3.0 : les clés inconnues sont strippées SANS erreur, donc un pin antérieur ferait disparaître le bloc details et la déclaration de fraîcheur en silence — pas de message, juste un hub qui n'affiche plus rien de tout ça.",
-  "//jose": "Peer dependency OPTIONNELLE de @mokarade/hub-contract/session (^6.0.0) : requise seulement parce que CarAI importe ce sous-chemin (phase 1 de auth-asym-hubperso). Épinglée en direct plutôt que laissée en transitive de next-auth, qui n'en garantit pas la version.",
-  "//drizzle-orm": "Plancher de sécurité, jamais redescendu : >= 0.45.2 ferme GHSA-gpj5-g38j-94v9 (injection SQL par identifiants mal échappés, HIGH). Même plancher que BatchChef et JobAI.",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.1",
-    "@mokarade/hub-contract": "github:MoKarade/hub-contract#v1.6.0",
-    "@mokarade/lia-ui": "github:MoKarade/lia-ui#v0.48.2",
-    "@neondatabase/serverless": "^1.2.0",
-    "@sentry/nextjs": "^11.9.0",
-    "@vercel/analytics": "^2.0.1",
-    "drizzle-orm": "^0.45.4",
-    "jose": "^6.2.13",
-    "next": "^16.4.1",
-    "next-auth": "^5.0.0-beta.31",
+    "firebase": "^13.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.186.0",
@@ -42,34 +29,23 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.11",
-    "@sentry/node": "^11.8.0",
+    "@eslint/js": "^9.39.1",
+    "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^22.20.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.186.0",
+    "@vitejs/plugin-react": "^6.1.1",
     "@vitest/coverage-v8": "^5.0.5",
     "dependency-cruiser": "^18.7.0",
-    "drizzle-kit": "^0.31.11",
-    "eslint": "^9.18.0",
-    "eslint-config-next": "^16.4.3",
+    "esbuild": "^0.28.0",
+    "eslint": "^9.39.1",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "jsdom": "^26.1.0",
     "knip": "^6.42.1",
-    "tsx": "^4.23.15",
-    "typescript": "^5.7.0",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.48.0",
     "vitest": "^5.0.1"
-  },
-  "overrides": {
-    "postcss": "^8.5.24",
-    "sharp": "^0.35.3",
-    "nanoid": ">=3.3.17",
-    "@esbuild-kit/core-utils": {
-      "esbuild": "^0.25.12"
-    }
-  },
-  "//": [
-    "Planchers de version, jamais redescendus (convention ecosysteme) :",
-    "next >= 16.4.1 — GHSA-673q-mjm6-r5xr et GHSA-2464-fhr4-w9xw (RCE non authentifiee, CRITICAL), GHSA-p3m5-59mp-jv5r (DoS Server Actions, HIGH), 2026-10-14.",
-    "nanoid >= 3.3.17 — GHSA-2v37-7h3g-55p8 (HIGH, boucle infinie generateur custom), 2026-08-11.",
-    "postcss ^8.5.24 et sharp ^0.35.3 — failles fermees, herites du template.",
-    "esbuild ^0.25.12 sous @esbuild-kit/core-utils (via drizzle-kit) — GHSA-67mh-4wv8-2f99 (MODERATE, serveur de dev esbuild <= 0.24.2), 2026-10-15."
-  ]
+  }
 }

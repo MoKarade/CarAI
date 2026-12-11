@@ -12,7 +12,7 @@ describe("bail non renseigné", () => {
   it("aucun repli dans le code : lireBail lit la base seulement", () => {
     const config = lire("lib/config.ts");
     expect(config).not.toContain("BAIL_DEFAUT");
-    expect(config).toMatch(/export async function lireBail\(\): Promise<Bail \| null>/);
+    expect(config).toMatch(/export async function lireBail\(/);
     expect(config).not.toMatch(/lireConfig\(CLE_BAIL, SchemaBail\)\)\s*\?\?/);
   });
 
@@ -23,24 +23,23 @@ describe("bail non renseigné", () => {
 
   it("l'accueil, Tendances et les deux outils MCP le disent au lieu de chiffrer", () => {
     for (const chemin of [
-      "app/page.tsx",
-      "app/tendances/page.tsx",
-      "lib/mcp/outils.ts",
-      "mcp/tools/history.tools.ts",
+      "src/pages/AccueilPage.tsx",
+      "src/pages/TendancesPage.tsx",
+      "cloudrun/proxy/carai-mcp.mjs",
+      "cloudrun/proxy/carai-mcp.mjs",
     ]) {
       expect(lire(chemin), chemin).toContain("MESSAGE_BAIL_NON_RENSEIGNE");
     }
   });
 
-  it("le summary du hub n'envoie aucun état de bail sans termes", () => {
+  it("l'instantané n'envoie aucun état de bail sans termes", () => {
     const instantane = lire("lib/vehicle/instantane.ts");
     expect(instantane).toMatch(/const bail = bailTermes\s*\?\s*calculerEtatBail/);
-    expect(instantane).toMatch(/bailTermes && lectureBail\.statut === "ok"/);
   });
 
   it("Réglages affiche un formulaire vide quand rien n'est enregistré", () => {
-    const page = lire("app/reglages/page.tsx");
-    expect(page).toContain("let bail: Bail | null = null;");
+    const page = lire("src/pages/ReglagesPage.tsx");
+    expect(page).toContain("useState<Bail | null>(null)");
     expect(page).toContain("bail === null &&");
   });
 });

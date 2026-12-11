@@ -3,7 +3,7 @@
 //
 // Marc, refonte mobile : « trop petit à taper · ça déborde en largeur · trop d'infos d'un
 // coup · les formulaires sont pénibles ». Mesuré au banc Chromium le 14/09, sur le VRAI
-// `app/globals.css` et le balisage exact de l'écran, à 360 et 390 px :
+// `src/styles/app.css` et le balisage exact de l'écran, à 360 et 390 px :
 //   • les TROIS menus déroulants du formulaire de filtres : **29,6 px de haut** et
 //     **14,1 px de police** — pendant que le bouton « Filtrer » et les deux liens
 //     d'export juste à côté faisaient déjà leurs 44 px ;
@@ -44,7 +44,7 @@ import {
 } from "./aides/controles";
 import { fichiersTsx } from "./aides/fichiers";
 
-const CSS = readFileSync("app/globals.css", "utf8");
+const CSS = readFileSync("src/styles/app.css", "utf8");
 const cssNu = sansCommentairesCss(CSS);
 const telephone = blocTelephone(cssNu);
 const grandEcran = horsMediaQueries(cssNu);
@@ -113,7 +113,7 @@ describe("la garde de FAMILLE — aucun type de contrôle oublié", () => {
   // Il vivait ici en premier ; le porter à deux endroits aurait donné deux recenseurs
   // dont un seul connaîtrait le prochain cas tordu — la même histoire que `aides/css.ts`.
   const employes = controlesEmployes(
-    fichiersTsx("app").flatMap((f) =>
+    fichiersTsx('src').flatMap((f) =>
       porteesDeLaClasse(sansCommentairesJsx(readFileSync(f, "utf8")), "filtres"),
     ),
   );
@@ -149,7 +149,7 @@ describe("la garde de FAMILLE — aucun type de contrôle oublié", () => {
 
 describe("la pagination d'un tableau de 125 pages", () => {
   it("les deux liens portent leur RELATION, pas une énième classe", () => {
-    const page = sansCommentairesJsx(readFileSync("app/donnees/page.tsx", "utf8"));
+    const page = sansCommentairesJsx(readFileSync("src/pages/DonneesPage.tsx", "utf8"));
     expect(page).toContain('<a rel="prev"');
     expect(page).toContain('<a rel="next"');
   });

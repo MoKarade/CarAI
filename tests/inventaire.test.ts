@@ -10,7 +10,7 @@
 //      lignes de livraison (surveillance du silence) ni aux mesures (conservées à vie).
 
 import { describe, expect, it } from "vitest";
-import { vehicleSnapshots, webhookDeliveries } from "@/lib/db/schema";
+import { insertWebhookDelivery, listWebhookDeliveries, readSnapshotsInRange } from "@/lib/db/firestoreAdapter";
 import {
   bilanCouverture,
   inventaireMesures,
@@ -23,16 +23,9 @@ import {
   retentionRawJours,
 } from "@/lib/smartcar/ingest";
 import { SIGNAUX_CONFIRMES_BZ } from "@/lib/smartcar/signals";
-import { baseDeTest } from "./aides/basePGlite";
+import { baseFirestoreTest, semerSnapshots } from "./aides/baseFirestore";
 
-const dbTest = baseDeTest([vehicleSnapshots, webhookDeliveries]).base;
-
-// Les fonctions sous test sont typées sur le pilote Neon de la prod ; PGlite expose la même
-// surface Drizzle. Le cast est le prix d'un test SANS mock sur le vrai schéma.
-type DbxInventaire = Parameters<typeof inventaireMesures>[0];
-type DbxPurge = NonNullable<Parameters<typeof purgerRawWebhooks>[0]>["dbx"];
-const dbx = dbTest as unknown as DbxInventaire;
-const dbxPurge = dbTest as unknown as DbxPurge;
+const fx = baseFirestoreTest();
 
 const T0 = new Date("2026-08-01T10:00:00.000Z");
 const T1 = new Date("2026-08-02T10:00:00.000Z");
@@ -40,14 +33,17 @@ const T2 = new Date("2026-08-03T10:00:00.000Z");
 
 describe("inventaireMesures — agrégat par (source, métrique, code)", () => {
   it("compte les mesures et borne première/dernière", async () => {
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: T0, source: "smartcar", metricType: "battery_soc", signalCode: "tractionbattery-stateofcharge", valueNumeric: 70 },
-      { recordedAt: T1, source: "smartcar", metricType: "battery_soc", signalCode: "tractionbattery-stateofcharge", valueNumeric: 72 },
-      { recordedAt: T2, source: "smartcar", metricType: "battery_soc", signalCode: "tractionbattery-stateofcharge", valueNumeric: 74 },
-      { recordedAt: T1, source: "smartcar", metricType: "odometer", signalCode: "odometer-traveleddistance", valueNumeric: 1200 },
-    ]);
+    await semerSnapshots(
+      [
+        { recordedAt: T0, source: "smartcar", metricType: "battery_soc", signalCode: "tractionbattery-stateofcharge", valueNumeric: 70 },
+        { recordedAt: T1, source: "smartcar", metricType: "battery_soc", signalCode: "tractionbattery-stateofcharge", valueNumeric: 72 },
+        { recordedAt: T2, source: "smartcar", metricType: "battery_soc", signalCode: "tractionbattery-stateofcharge", valueNumeric: 74 },
+        { recordedAt: T1, source: "smartcar", metricType: "odometer", signalCode: "odometer-traveleddistance", valueNumeric: 1200 },
+      ],
+      fx.client(),
+    );
 
-    const inventaire = await inventaireMesures(dbx);
+    const inventaire = await inventaireMesures(fx.client());
     expect(inventaire).toHaveLength(2);
 
     const soc = inventaire.find((l) => l.metricType === "battery_soc");
@@ -60,28 +56,28 @@ describe("inventaireMesures — agrégat par (source, métrique, code)", () => {
   });
 
   it("sépare deux SOURCES d'une même métrique (jamais fusionnées, Doc 4 §3.1)", async () => {
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: T0, source: "smartcar", metricType: "battery_soc", signalCode: "tractionbattery-stateofcharge", valueNumeric: 70 },
-      { recordedAt: T0, source: "toyota_na", metricType: "battery_soc", signalCode: null, valueNumeric: 71 },
-    ]);
+    await semerSnapshots(
+      [
+        { recordedAt: T0, source: "smartcar", metricType: "battery_soc", signalCode: "tractionbattery-stateofcharge", valueNumeric: 70 },
+        { recordedAt: T0, source: "toyota_na", metricType: "battery_soc", signalCode: null, valueNumeric: 71 },
+      ],
+      fx.client(),
+    );
 
-    const inventaire = await inventaireMesures(dbx);
+    const inventaire = await inventaireMesures(fx.client());
     expect(inventaire.map((l) => l.source).sort()).toEqual(["smartcar", "toyota_na"]);
   });
 
   it("ordre DÉTERMINISTE quand deux codes partagent une métrique", async () => {
-    // Sans signal_code dans l'ORDER BY, l'ordre relatif dépend du plan d'exécution :
-    // deux chargements de /donnees pouvaient montrer les lignes inversées, et une
-    // comparaison de captures ferait croire à un changement de données.
-    // Deux instants distincts : au MÊME instant, l'index unique refuserait la seconde
-    // ligne — c'est le comportement voulu (et la raison pour laquelle deux codes ne
-    // doivent jamais partager une métrique, cf. tests/signals.test.ts).
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: T0, source: "smartcar", metricType: "battery_capacity", signalCode: "zzz-code", valueNumeric: 71 },
-      { recordedAt: T1, source: "smartcar", metricType: "battery_capacity", signalCode: "aaa-code", valueNumeric: 70 },
-    ]);
+    await semerSnapshots(
+      [
+        { recordedAt: T0, source: "smartcar", metricType: "battery_capacity", signalCode: "zzz-code", valueNumeric: 71 },
+        { recordedAt: T1, source: "smartcar", metricType: "battery_capacity", signalCode: "aaa-code", valueNumeric: 70 },
+      ],
+      fx.client(),
+    );
 
-    const inventaire = await inventaireMesures(dbx);
+    const inventaire = await inventaireMesures(fx.client());
     expect(inventaire.map((l) => l.signalCode)).toEqual(["aaa-code", "zzz-code"]);
   });
 });
@@ -125,13 +121,11 @@ describe("bilanCouverture — les absences sont NOMMÉES", () => {
 
 describe("journalLivraisons — plus récentes d'abord, borné", () => {
   it("ordonne et respecte la limite", async () => {
-    await dbTest.insert(webhookDeliveries).values([
-      { eventId: "e1", eventType: "VEHICLE_STATE", receivedAt: T0, snapshotsWritten: 11, raw: {} },
-      { eventId: "e2", eventType: "VEHICLE_STATE", receivedAt: T2, snapshotsWritten: 0, raw: {} },
-      { eventId: "e3", eventType: "VEHICLE_STATE_TEST", receivedAt: T1, snapshotsWritten: 0, raw: {} },
-    ]);
+    await insertWebhookDelivery({ eventId: "e1", eventType: "VEHICLE_STATE", receivedAt: T0, snapshotsWritten: 11, raw: {} }, fx.client());
+    await insertWebhookDelivery({ eventId: "e2", eventType: "VEHICLE_STATE", receivedAt: T2, snapshotsWritten: 0, raw: {} }, fx.client());
+    await insertWebhookDelivery({ eventId: "e3", eventType: "VEHICLE_STATE_TEST", receivedAt: T1, snapshotsWritten: 0, raw: {} }, fx.client());
 
-    const journal = await journalLivraisons(2, dbx);
+    const journal = await journalLivraisons(2, fx.client());
     expect(journal.map((l) => l.eventId)).toEqual(["e2", "e3"]);
   });
 });
@@ -142,10 +136,8 @@ describe("purgerRawWebhooks — le transport se vide, RIEN d'autre", () => {
   const RECENTE = new Date("2026-11-10T00:00:00.000Z"); // 5 jours avant
 
   async function inserer() {
-    await dbTest.insert(webhookDeliveries).values([
-      { eventId: "vieille", eventType: "VEHICLE_STATE", receivedAt: VIEILLE, snapshotsWritten: 11, raw: { grosse: "charge" } },
-      { eventId: "recente", eventType: "VEHICLE_STATE", receivedAt: RECENTE, snapshotsWritten: 3, raw: { autre: "charge" } },
-    ]);
+    await insertWebhookDelivery({ eventId: "vieille", eventType: "VEHICLE_STATE", receivedAt: VIEILLE, snapshotsWritten: 11, raw: { grosse: "charge" } }, fx.client());
+    await insertWebhookDelivery({ eventId: "recente", eventType: "VEHICLE_STATE", receivedAt: RECENTE, snapshotsWritten: 3, raw: { autre: "charge" } }, fx.client());
   }
 
   it("vide le raw hors fenêtre, garde la LIGNE et le raw récent", async () => {
@@ -153,15 +145,14 @@ describe("purgerRawWebhooks — le transport se vide, RIEN d'autre", () => {
     const purgees = await purgerRawWebhooks({
       maintenant: MAINTENANT,
       retentionJours: 90,
-      dbx: dbxPurge,
+      client: fx.client(),
     });
     expect(purgees).toBe(1);
 
-    const lignes = await dbTest.select().from(webhookDeliveries);
+    const lignes = await listWebhookDeliveries(fx.client());
     const vieille = lignes.find((l) => l.eventId === "vieille");
     const recente = lignes.find((l) => l.eventId === "recente");
 
-    // La ligne SURVIT (idempotence + surveillance du silence) — seul le blob part.
     expect(vieille).toBeDefined();
     expect(vieille!.raw).toBeNull();
     expect(vieille!.snapshotsWritten).toBe(11);
@@ -170,11 +161,11 @@ describe("purgerRawWebhooks — le transport se vide, RIEN d'autre", () => {
 
   it("est idempotente : un second passage ne touche plus rien", async () => {
     await inserer();
-    await purgerRawWebhooks({ maintenant: MAINTENANT, retentionJours: 90, dbx: dbxPurge });
+    await purgerRawWebhooks({ maintenant: MAINTENANT, retentionJours: 90, client: fx.client() });
     const deuxieme = await purgerRawWebhooks({
       maintenant: MAINTENANT,
       retentionJours: 90,
-      dbx: dbxPurge,
+      client: fx.client(),
     });
     expect(deuxieme).toBe(0);
   });
@@ -184,65 +175,54 @@ describe("purgerRawWebhooks — le transport se vide, RIEN d'autre", () => {
     const purgees = await purgerRawWebhooks({
       maintenant: MAINTENANT,
       retentionJours: 0,
-      dbx: dbxPurge,
+      client: fx.client(),
     });
     expect(purgees).toBe(0);
 
-    const lignes = await dbTest.select().from(webhookDeliveries);
+    const lignes = await listWebhookDeliveries(fx.client());
     expect(lignes.every((l) => l.raw !== null)).toBe(true);
   });
 
   it("ne touche JAMAIS aux mesures, même anciennes", async () => {
-    await dbTest.insert(vehicleSnapshots).values([
-      { recordedAt: VIEILLE, source: "smartcar", metricType: "odometer", valueNumeric: 500 },
-    ]);
+    await semerSnapshots(
+      [{ recordedAt: VIEILLE, source: "smartcar", metricType: "odometer", valueNumeric: 500 }],
+      fx.client(),
+    );
     await inserer();
-    await purgerRawWebhooks({ maintenant: MAINTENANT, retentionJours: 90, dbx: dbxPurge });
+    await purgerRawWebhooks({ maintenant: MAINTENANT, retentionJours: 90, client: fx.client() });
 
-    const mesures = await dbTest.select().from(vehicleSnapshots);
+    const mesures = await readSnapshotsInRange({ client: fx.client() });
     expect(mesures).toHaveLength(1);
     expect(mesures[0]!.valueNumeric).toBe(500);
   });
 
-  // ══ LA GARDE ANTI-PERTE (finding HIGH de la revue adversariale du 06/08/2026) ═══════
-  // Si le pipeline ne sait plus LIRE les livraisons (enveloppe Smartcar changée), chaque
-  // livraison répond 200 en écrivant 0 snapshot — le raw devient l'UNIQUE copie des
-  // mesures, et une purge naïve la détruirait à J+90.
-
   it("GARDE : une base qui n'a JAMAIS rien écrit ne purge rien", async () => {
-    await dbTest.insert(webhookDeliveries).values([
-      { eventId: "cassee-1", eventType: "VEHICLE_STATE", receivedAt: VIEILLE, snapshotsWritten: 0, raw: { seule: "copie" } },
-    ]);
+    await insertWebhookDelivery({ eventId: "cassee-1", eventType: "VEHICLE_STATE", receivedAt: VIEILLE, snapshotsWritten: 0, raw: { seule: "copie" } }, fx.client());
     const purgees = await purgerRawWebhooks({
       maintenant: MAINTENANT,
       retentionJours: 90,
-      dbx: dbxPurge,
+      client: fx.client(),
     });
     expect(purgees).toBe(0);
 
-    const lignes = await dbTest.select().from(webhookDeliveries);
+    const lignes = await listWebhookDeliveries(fx.client());
     expect(lignes[0]!.raw).toEqual({ seule: "copie" });
   });
 
   it("GARDE : un raw reçu APRÈS la dernière écriture réussie est sanctuarisé, même hors fenêtre", async () => {
-    const ECRITURE = new Date("2026-06-01T00:00:00.000Z"); // dernière écriture réussie
-    const CASSEE = new Date("2026-07-01T00:00:00.000Z"); // 137 jours avant MAINTENANT : hors fenêtre
-    await dbTest.insert(webhookDeliveries).values([
-      { eventId: "saine", eventType: "VEHICLE_STATE", receivedAt: ECRITURE, snapshotsWritten: 5, raw: { redondant: true } },
-      { eventId: "cassee", eventType: "VEHICLE_STATE", receivedAt: CASSEE, snapshotsWritten: 0, raw: { seule: "copie" } },
-    ]);
+    const ECRITURE = new Date("2026-06-01T00:00:00.000Z");
+    const CASSEE = new Date("2026-07-01T00:00:00.000Z");
+    await insertWebhookDelivery({ eventId: "saine", eventType: "VEHICLE_STATE", receivedAt: ECRITURE, snapshotsWritten: 5, raw: { redondant: true } }, fx.client());
+    await insertWebhookDelivery({ eventId: "cassee", eventType: "VEHICLE_STATE", receivedAt: CASSEE, snapshotsWritten: 0, raw: { seule: "copie" } }, fx.client());
 
     const purgees = await purgerRawWebhooks({
       maintenant: MAINTENANT,
       retentionJours: 90,
-      dbx: dbxPurge,
+      client: fx.client(),
     });
 
-    // Seule la livraison ANTÉRIEURE (ou égale) à la dernière écriture est purgeable : son
-    // contenu a été ingéré par un pipeline qui fonctionnait encore. Tout ce qui suit la
-    // dernière écriture est peut-être l'unique copie — il attend la réparation.
     expect(purgees).toBe(1);
-    const lignes = await dbTest.select().from(webhookDeliveries);
+    const lignes = await listWebhookDeliveries(fx.client());
     expect(lignes.find((l) => l.eventId === "saine")!.raw).toBeNull();
     expect(lignes.find((l) => l.eventId === "cassee")!.raw).toEqual({ seule: "copie" });
   });
@@ -250,19 +230,15 @@ describe("purgerRawWebhooks — le transport se vide, RIEN d'autre", () => {
 
 describe("derniereEcritureReussie — le signal qui distingue dédup et pipeline cassé", () => {
   it("rend la date de la dernière livraison qui a ÉCRIT, ignore les 0", async () => {
-    await dbTest.insert(webhookDeliveries).values([
-      { eventId: "w1", eventType: "VEHICLE_STATE", receivedAt: T0, snapshotsWritten: 11, raw: {} },
-      { eventId: "w2", eventType: "VEHICLE_STATE", receivedAt: T2, snapshotsWritten: 0, raw: {} },
-    ]);
-    const date = await derniereEcritureReussie(dbx);
+    await insertWebhookDelivery({ eventId: "w1", eventType: "VEHICLE_STATE", receivedAt: T0, snapshotsWritten: 11, raw: {} }, fx.client());
+    await insertWebhookDelivery({ eventId: "w2", eventType: "VEHICLE_STATE", receivedAt: T2, snapshotsWritten: 0, raw: {} }, fx.client());
+    const date = await derniereEcritureReussie(fx.client());
     expect(date?.toISOString()).toBe(T0.toISOString());
   });
 
   it("null quand rien n'a jamais été écrit — distinct de « pas de livraison »", async () => {
-    await dbTest.insert(webhookDeliveries).values([
-      { eventId: "w3", eventType: "VEHICLE_STATE", receivedAt: T0, snapshotsWritten: 0, raw: {} },
-    ]);
-    expect(await derniereEcritureReussie(dbx)).toBeNull();
+    await insertWebhookDelivery({ eventId: "w3", eventType: "VEHICLE_STATE", receivedAt: T0, snapshotsWritten: 0, raw: {} }, fx.client());
+    expect(await derniereEcritureReussie(fx.client())).toBeNull();
   });
 });
 
