@@ -7,9 +7,13 @@ import {
   type AppCheck,
 } from "firebase/app-check";
 import {
+  browserLocalPersistence,
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
+  setPersistence,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type Auth,
   type User,
@@ -85,6 +89,10 @@ export function getFirebaseServices() {
   }
 
   const auth = getAuth(app);
+  void setPersistence(auth, browserLocalPersistence).catch(() => {});
+  if (typeof window !== "undefined") {
+    void getRedirectResult(auth).catch(() => {});
+  }
   const db = getFirestore(app, cfg.firestoreDbId);
   cachedServices = { app, auth, db, appCheck };
   return cachedServices;
@@ -94,9 +102,22 @@ export async function signInWithGoogle(): Promise<User | null> {
   const services = getFirebaseServices();
   if (!services) return null;
   const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: "select_account" });
-  const cred = await signInWithPopup(services.auth, provider);
-  return cred.user;
+  try {
+    const cred = await signInWithPopup(services.auth, provider);
+    return cred.user;
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code ?? "";
+    if (
+      code === "auth/popup-blocked" ||
+      code === "auth/operation-not-supported-in-this-environment" ||
+      code === "auth/cancelled-popup-request" ||
+      code === "auth/web-storage-unsupported"
+    ) {
+      await signInWithRedirect(services.auth, provider);
+      return null;
+    }
+    throw err;
+  }
 }
 
 export async function signOutUser(): Promise<void> {

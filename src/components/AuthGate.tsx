@@ -1,6 +1,6 @@
 // src/components/AuthGate.tsx — Portail SSO Firebase Auth (propriétaire vérifié).
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import {
   getFirebaseServices,
@@ -8,17 +8,50 @@ import {
   signOutUser,
 } from "@/src/services/firebaseClient";
 
+function getExpectedOwnerUid(): string {
+  return (import.meta.env.VITE_OWNER_UID ?? "").trim();
+}
+
+function getUnauthorizedReason(u: User | null): string | null {
+  if (!u) return null;
+  if (!u.emailVerified) {
+    return "Adresse courriel non vérifiée.";
+  }
+  const expectedUid = getExpectedOwnerUid();
+  if (expectedUid && u.uid !== expectedUid) {
+    return "Accès refusé : ce compte Google n’est pas autorisé.";
+  }
+  return null;
+}
+
 export function AuthGate({ children }: { children: ReactNode }) {
   const services = getFirebaseServices();
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(!services);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const preservedErrorRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!services) return;
     const unsub = onAuthStateChanged(services.auth, (u) => {
+      const reason = getUnauthorizedReason(u);
+      if (u && reason) {
+        preservedErrorRef.current = reason;
+        setError(reason);
+        setUser(null);
+        setReady(true);
+        void signOutUser().catch(() => {});
+        return;
+      }
       setUser(u);
+      if (u) {
+        preservedErrorRef.current = null;
+        setError(null);
+      } else if (preservedErrorRef.current) {
+        setError(preservedErrorRef.current);
+        preservedErrorRef.current = null;
+      }
       setReady(true);
     });
     return unsub;
@@ -47,12 +80,25 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  if (!user || !user.emailVerified) {
+  const expectedUid = getExpectedOwnerUid();
+  const ownerOk = Boolean(
+    user && user.emailVerified && (!expectedUid || user.uid === expectedUid),
+  );
+
+  if (!ownerOk) {
     async function handleSignIn() {
       setBusy(true);
+      preservedErrorRef.current = null;
       setError(null);
       try {
-        await signInWithGoogle();
+        const signedUser = await signInWithGoogle();
+        const reason = getUnauthorizedReason(signedUser);
+        if (signedUser && reason) {
+          preservedErrorRef.current = reason;
+          setError(reason);
+          setUser(null);
+          await signOutUser().catch(() => {});
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Connexion refusée.");
       } finally {
@@ -67,11 +113,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
           <p className="hint">
             Espace privé du véhicule. Connecte-toi avec ton compte Google propriétaire.
           </p>
-          {user && !user.emailVerified && (
-            <p className="cl-message erreur" role="alert">
-              Adresse courriel non vérifiée.
-            </p>
-          )}
           {error && (
             <p className="cl-message erreur" role="alert">
               {error}
@@ -86,15 +127,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
             >
               {busy ? "Connexion…" : "Se connecter avec Google"}
             </button>
-            {user && (
-              <button
-                type="button"
-                className="bouton-rafraichir touch-target"
-                onClick={() => void signOutUser()}
-              >
-                Déconnexion
-              </button>
-            )}
           </div>
         </div>
       </main>
